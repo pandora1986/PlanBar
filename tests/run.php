@@ -341,15 +341,15 @@ if (!extension_loaded('pdo_sqlite')) {
         file_put_contents("$tmp/run.php", '<?php
             require ' . var_export(__DIR__ . '/../src/bootstrap.php', true) . ';
             foreach ([1, 2] as $n) {
-                Db::einfuegen("nutzer", ["id" => $n, "benutzername" => "u$n@example.invalid", "name" => "U$n", "erstellt" => 0]);
+                Db::insert("users", ["id" => $n, "username" => "u$n@example.invalid", "name" => "U$n", "created" => 0]);
             }
-            foreach ([1 => 1, 2 => ' . $secondOwner . '] as $id => $besitzer) {
-                Db::einfuegen("aktionen", ["id" => $id, "slug" => "a$id", "titel" => "A$id", "dauer" => 45, "raster" => 45, "vorlauf" => 0, "user_id" => $besitzer]);
-                Db::einfuegen("zeitfenster", ["event_type_id" => $id, "date_from" => "2099-01-05", "date_to" => "2099-01-07", "time_from" => "08:00", "time_to" => "17:00", "wochentage" => "1234567"]);
+            foreach ([1 => 1, 2 => ' . $secondOwner . '] as $id => $owner) {
+                Db::insert("event_types", ["id" => $id, "slug" => "a$id", "title" => "A$id", "duration" => 45, "interval" => 45, "lead_time" => 0, "user_id" => $owner]);
+                Db::insert("time_windows", ["event_type_id" => $id, "date_from" => "2099-01-05", "date_to" => "2099-01-07", "time_from" => "08:00", "time_to" => "17:00", "weekdays" => "1234567"]);
             }
-            $beginn = (new DateTimeImmutable("2099-01-05 08:00", tz()))->getTimestamp();
-            Db::einfuegen("buchungen", ["event_type_id" => 1, "beginn" => $beginn, "ende" => $beginn + 2700, "name" => "N", "email" => "n@example.invalid", "uid" => "u1", "token" => "t1", "erstellt" => 0]);
-            echo count(Buchung::freieTermine(Buchung::aktion(2)));
+            $start = (new DateTimeImmutable("2099-01-05 08:00", tz()))->getTimestamp();
+            Db::insert("bookings", ["event_type_id" => 1, "start" => $start, "end" => $start + 2700, "name" => "N", "email" => "n@example.invalid", "uid" => "u1", "token" => "t1", "created" => 0]);
+            echo count(Booking::freeSlots(Booking::eventType(2)));
         ');
         $previous = getenv('PB_CONFIG');
         putenv("PB_CONFIG=$tmp/config.php");
