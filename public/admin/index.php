@@ -315,7 +315,7 @@ if ($s === 'templates') {
         }
         $html .= '</div>';
     }
-    admin_page('Templates', $html, 'templates');
+    admin_page('Vorlagen', $html, 'templates');
     exit;
 }
 

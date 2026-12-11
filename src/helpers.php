@@ -56,16 +56,16 @@ function date_de(string $ymd): string
 
 /**
  * Einstellung aus der Nutzerverwaltung. Reihenfolge: gespeicherter Wert → Vorgabe aus config.php bzw.
- * Umgebungsvariable (config()['presets'], im Docker-Image PB_COMPANY, PB_COLOR …) → $standard.
+ * Umgebungsvariable (config()['presets'], im Docker-Image PB_COMPANY, PB_COLOR …) → $default.
  */
-function setting(string $key, string $defaults = ''): string
+function setting(string $key, string $default = ''): string
 {
     $all = load_settings();
     if (array_key_exists($key, $all) && $all[$key] !== '') {
         return $all[$key];
     }
     $preset = trim((string) (config()['presets'][$key] ?? ''));
-    return $preset !== '' ? $preset : $defaults;
+    return $preset !== '' ? $preset : $default;
 }
 
 function load_settings(bool $new = false): array
@@ -74,7 +74,7 @@ function load_settings(bool $new = false): array
     if ($values === null || $new) {
         $values = [];
         foreach (Db::all('SELECT name, value FROM settings') as $z) {
-            $values[$z['secret_key']] = (string) $z['value'];
+            $values[$z['name']] = (string) $z['value'];
         }
     }
     return $values;

@@ -206,12 +206,12 @@ function slug_from(string $title): string
 
 function period_text(int $eventTypeId): string
 {
-    $z = Db::one('SELECT MIN(date_from) AS from, MAX(date_to) AS to FROM time_windows WHERE event_type_id = ?', [$eventTypeId]);
-    if (!$z || !$z['from']) {
+    $z = Db::one('SELECT MIN(date_from) AS first_date, MAX(date_to) AS last_date FROM time_windows WHERE event_type_id = ?', [$eventTypeId]);
+    if (!$z || !$z['first_date']) {
         return '<span class="gedimmt">keine Zeitfenster</span>';
     }
-    $text = $z['from'] === $z['to'] ? date_de($z['from']) : date_de($z['from']) . ' – ' . date_de($z['to']);
-    $past = $z['to'] < local(time())->format('Y-m-d');
+    $text = $z['first_date'] === $z['last_date'] ? date_de($z['first_date']) : date_de($z['first_date']) . ' – ' . date_de($z['last_date']);
+    $past = $z['last_date'] < local(time())->format('Y-m-d');
     return e($text) . ($past ? ' <span class="marke-grau">vorbei</span>' : '');
 }
 
@@ -724,22 +724,22 @@ if ($s === 'bookings') {
         $p[] = $eventTypeId;
     }
     $now = time();
-    $sortOrder = 'b.beginn ASC';
+    $sortOrder = 'b.start ASC';
     switch ($filter) {
         case 'past':
-            $conditions[] = "b.status = 'bestaetigt' AND b.ende <= ?";
+            $conditions[] = "b.status = 'confirmed' AND b.end <= ?";
             $p[] = $now;
-            $sortOrder = 'b.beginn DESC';
+            $sortOrder = 'b.start DESC';
             break;
         case 'cancelled':
-            $conditions[] = "b.status = 'storniert'";
-            $sortOrder = 'b.storniert DESC';
+            $conditions[] = "b.status = 'cancelled'";
+            $sortOrder = 'b.cancelled DESC';
             break;
         case 'all':
             break;
         default:
             $filter = 'upcoming';
-            $conditions[] = "b.status = 'bestaetigt' AND b.ende > ?";
+            $conditions[] = "b.status = 'confirmed' AND b.end > ?";
             $p[] = $now;
     }
     $sql = 'SELECT b.*, a.title, a.slug, a.cancel_hours FROM bookings b JOIN event_types a ON a.id = b.event_type_id'

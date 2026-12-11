@@ -83,7 +83,7 @@ function admin_page(string $title, string $content, string $active = ''): void
 {
     $area = defined('PB_AREA') ? PB_AREA : 'planner';
     $nav = $area === 'admin'
-        ? ['users' => 'Mitarbeiter', 'templates' => 'Templates', 'settings' => 'Einstellungen']
+        ? ['users' => 'Mitarbeiter', 'templates' => 'Vorlagen', 'settings' => 'Einstellungen']
         : ['event_types' => 'Aktionen', 'bookings' => 'Buchungen', 'profile' => 'Profil'];
     $badge = $area === 'admin' ? 'Nutzerverwaltung' : 'Terminplaner';
     $loggedIn = !empty($_SESSION['logged_in']) && empty($_SESSION['must_change_password']);

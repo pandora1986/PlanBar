@@ -1,10 +1,13 @@
 <?php
 declare(strict_types=1);
 
-/** Sitzungen für die Bereiche „planer“ (Mitarbeiter) und „admin“ (Nutzerverwaltung). */
+/** Sitzungen für die Bereiche „planner“ (Mitarbeiter, /planer/) und „admin“ (Nutzerverwaltung, /admin/). */
 final class Auth
 {
     private const EXPIRY = 8 * 3600;
+
+    /** URL-Pfad je Bereich (öffentlich, bleibt deutsch: steht in Lesezeichen und in Nextcloud „Externe Seiten“). */
+    private const PATHS = ['planner' => 'planer', 'admin' => 'admin'];
 
     public static function session(string $area): void
     {
@@ -12,7 +15,7 @@ final class Auth
         session_name('pb_' . $area);
         session_set_cookie_params([
             'lifetime' => 0,
-            'path' => (parse_url(base_url(), PHP_URL_PATH) ?: '') . '/' . $area . '/',
+            'path' => (parse_url(base_url(), PHP_URL_PATH) ?: '') . '/' . self::PATHS[$area] . '/',
             'httponly' => true,
             'secure' => $https,
             // In Nextcloud „Externe Seiten“ läuft die Seite in einem iframe einer anderen Domain
