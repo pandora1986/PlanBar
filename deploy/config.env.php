@@ -11,14 +11,14 @@ $env = static function (string $name, string $standard = ''): string {
 };
 $ja = static fn (string $wert): bool => !in_array(strtolower($wert), ['0', 'false', 'nein', 'no', 'off', ''], true);
 
-$trustedHosts = array_values(array_filter(preg_split('/[\s,]+/', $env('TB_TRUSTED_HOSTS')) ?: []));
+$vertrauteHosts = array_values(array_filter(preg_split('/[\s,]+/', $env('TB_VERTRAUTE_HOSTS')) ?: []));
 
 return [
     // Ohne Angabe gilt die Vorgabe aus src/bootstrap.php
-    ...($trustedHosts ? ['trusted_hosts' => $trustedHosts] : []),
+    ...($vertrauteHosts ? ['vertraute_hosts' => $vertrauteHosts] : []),
     'basis_url' => rtrim($env('TB_BASIS_URL'), '/'),
     'zeitzone' => $env('TB_ZEITZONE', 'Europe/Berlin'),
-    'block_other_actions' => $ja($env('TB_BLOCK_OTHER_ACTIONS', 'true')),
+    'andere_aktionen_sperren' => $ja($env('TB_ANDERE_AKTIONEN_SPERREN', 'true')),
     'admin' => [
         'benutzer' => $env('TB_ADMIN_BENUTZER', 'admin'),
         'passwort_hash' => $env('TB_ADMIN_PASSWORT_HASH'),

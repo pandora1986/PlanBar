@@ -42,7 +42,7 @@ Terminplaner und Nutzerverwaltung lassen sich über die Nextcloud-App „Externe
   - Mitarbeiter wählen im Terminplaner je Aktion unter *Design der Buchungsseite* eine Vorlage. Ohne Vorlage gelten Farbe und Logo aus den globalen Einstellungen. Die Vorlage gilt auch für die Absageseite.
   - Mitgeliefert werden zwei Beispiel-Vorlagen als Ausgangspunkt für eigene Hausfarben: **Beispiel: Modern** (Montserrat, Kopfbalken, Zierleiste) und **Beispiel: Sachlich** (Hanken Grotesk, eckige Formen). Sie werden nur angelegt, wenn noch keine Vorlage existiert, und lassen sich frei ändern oder löschen.
   - Die Schriften liegen unter `public/assets/fonts/` und werden vom eigenen Server geladen (keine Google-Fonts-Anfragen). Lizenz: SIL Open Font License 1.1, die Lizenztexte liegen daneben.
-- **Schutz vor Doppelbuchung**: Kurz vor dem Speichern wird unter einer Datenbanksperre noch einmal gegen Kalender und Datenbank geprüft. Eine Buchung sperrt die Zeit auch in den anderen Aktionen derselben Person (abschaltbar mit `block_other_actions` bzw. `TB_BLOCK_OTHER_ACTIONS`).
+- **Schutz vor Doppelbuchung**: Kurz vor dem Speichern wird unter einer Datenbanksperre noch einmal gegen Kalender und Datenbank geprüft. Eine Buchung sperrt die Zeit auch in den anderen Aktionen derselben Person (abschaltbar mit `andere_aktionen_sperren` bzw. `TB_ANDERE_AKTIONEN_SPERREN`).
 - **Ohne Cookies** im öffentlichen Teil: Der Zustand steckt in den Formularfeldern. Die Seite funktioniert deshalb auch eingebettet (iframe).
 
 ## Aufbau
@@ -85,9 +85,9 @@ Die Umgebungsvariablen im Docker-Image:
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `TB_BASIS_URL` | – | **Pflicht**, sobald die Anwendung unter einem eigenen Namen erreichbar ist. Öffentliche Adresse ohne `/` am Ende, z. B. `https://termine.example.de` |
-| `TB_TRUSTED_HOSTS` | `localhost, 127.0.0.1, [::1]` | Nur bei leerer `TB_BASIS_URL`: angenommene Hostnamen (`config.php`: `trusted_hosts`). Andere Aufrufe beantwortet PlanBar mit HTTP 503 |
+| `TB_VERTRAUTE_HOSTS` | `localhost, 127.0.0.1, [::1]` | Nur bei leerer `TB_BASIS_URL`: angenommene Hostnamen (`config.php`: `vertraute_hosts`). Andere Aufrufe beantwortet PlanBar mit HTTP 503 |
 | `TB_ZEITZONE` | `Europe/Berlin` | Zeitzone für Termine und Container |
-| `TB_BLOCK_OTHER_ACTIONS` | `true` | Eine Buchung sperrt die Zeit auch in allen anderen Aktionen derselben Person. `false` = Aktionen laufen parallel, dann sperrt nur der Kalender (`config.php`: `block_other_actions`) |
+| `TB_ANDERE_AKTIONEN_SPERREN` | `true` | Eine Buchung sperrt die Zeit auch in allen anderen Aktionen derselben Person. `false` = Aktionen laufen parallel, dann sperrt nur der Kalender (`config.php`: `andere_aktionen_sperren`) |
 | `TB_ADMIN_BENUTZER` | `admin` | Anmeldename der Nutzerverwaltung |
 | `TB_ADMIN_PASSWORT_HASH` | – | Hash aus `php bin/admin-hash.php`, in 'einfachen Anführungszeichen' |
 | `TB_SCHLUESSEL` | – | **Pflicht.** `openssl rand -base64 32`, danach nie mehr ändern |

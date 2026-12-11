@@ -95,17 +95,17 @@ function ist_https(): bool
 }
 
 /** Passt der Host-Header (mit oder ohne Port) zu einem vertrauten Host? */
-function is_trusted_host(string $host, array $trusted): bool
+function host_vertraut(string $host, array $vertraut): bool
 {
     $name = strtolower((string) preg_replace('~:\d{1,5}$~D', '', $host));
-    return $name !== '' && in_array($name, array_map(static fn ($t) => strtolower(trim((string) $t)), $trusted), true);
+    return $name !== '' && in_array($name, array_map(static fn ($t) => strtolower(trim((string) $t)), $vertraut), true);
 }
 
-/** Einträge in trusted_hosts, die kein reiner Hostname bzw. keine IP sind und deshalb nie passen. */
-function invalid_trusted_hosts(array $trusted): array
+/** Einträge in vertraute_hosts, die kein reiner Hostname bzw. keine IP sind und deshalb nie passen. */
+function ungueltige_vertraute_hosts(array $vertraut): array
 {
     return array_values(array_filter(
-        array_map(static fn ($t) => trim((string) $t), $trusted),
+        array_map(static fn ($t) => trim((string) $t), $vertraut),
         static fn (string $t) => !preg_match('~^(\[[0-9a-f:.]+\]|[a-z0-9._-]+)$~iD', $t)
     ));
 }

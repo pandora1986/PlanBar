@@ -2,15 +2,15 @@
 // Vorlage: als config.php neben src/ ablegen (nicht im Webroot, nicht ins Repo).
 return [
     // Öffentliche Adresse des Webroots ohne „/“ am Ende. Für jede Installation unter einem eigenen Namen Pflicht.
-    // Leer funktionieren nur Aufrufe an die Hosts aus „trusted_hosts“ (Vorgabe: localhost, 127.0.0.1, [::1]),
-    // z. B. 'trusted_hosts' => ['127.0.0.1', 'intern.example.de'] für einen Test im eigenen Netz.
+    // Leer funktionieren nur Aufrufe an die Hosts aus „vertraute_hosts“ (Vorgabe: localhost, 127.0.0.1, [::1]),
+    // z. B. 'vertraute_hosts' => ['127.0.0.1', 'intern.example.de'] für einen Test im eigenen Netz.
     'basis_url' => 'https://termine.example.de',
 
     'zeitzone' => 'Europe/Berlin',
 
     // true = Eine Buchung sperrt die Zeit auch in allen anderen Aktionen derselben Person.
     // false = Aktionen einer Person laufen parallel (z. B. getrennte Räume oder Teams); dann sperrt nur der Kalender.
-    'block_other_actions' => true,
+    'andere_aktionen_sperren' => true,
 
     // Admin-Zugang. Hash erzeugen: php bin/admin-hash.php
     'admin' => [

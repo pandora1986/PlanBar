@@ -262,51 +262,51 @@ if (!extension_loaded('pdo_sqlite')) {
     echo "(Test zur Doppelbuchung übersprungen: pdo_sqlite fehlt in diesem PHP)\n";
 } else {
     // Ergebnis: Zahl der freien Termine der zweiten Aktion (36 ohne Sperre) bei einer Buchung in der ersten
-    $freeSlots = function (array $settings, int $secondOwner = 1): string {
+    $freieTermine = function (array $einstellungen, int $zweiterBesitzer = 1): string {
         $tmp = sys_get_temp_dir() . '/tb-slots-' . bin2hex(random_bytes(4));
         mkdir($tmp);
-        $settings += ['schluessel' => 'x', 'daten_dir' => $tmp];
-        file_put_contents("$tmp/config.php", '<?php return ' . var_export($settings, true) . ';');
+        $einstellungen += ['schluessel' => 'x', 'daten_dir' => $tmp];
+        file_put_contents("$tmp/config.php", '<?php return ' . var_export($einstellungen, true) . ';');
         file_put_contents("$tmp/run.php", '<?php
             require ' . var_export(__DIR__ . '/../src/bootstrap.php', true) . ';
             foreach ([1, 2] as $n) {
                 Db::einfuegen("nutzer", ["id" => $n, "benutzername" => "u$n@example.invalid", "name" => "U$n", "erstellt" => 0]);
             }
-            foreach ([1 => 1, 2 => ' . $secondOwner . '] as $id => $owner) {
-                Db::einfuegen("aktionen", ["id" => $id, "slug" => "a$id", "titel" => "A$id", "dauer" => 45, "raster" => 45, "vorlauf" => 0, "nutzer_id" => $owner]);
+            foreach ([1 => 1, 2 => ' . $zweiterBesitzer . '] as $id => $besitzer) {
+                Db::einfuegen("aktionen", ["id" => $id, "slug" => "a$id", "titel" => "A$id", "dauer" => 45, "raster" => 45, "vorlauf" => 0, "nutzer_id" => $besitzer]);
                 Db::einfuegen("zeitfenster", ["aktion_id" => $id, "datum_von" => "2099-01-05", "datum_bis" => "2099-01-07", "zeit_von" => "08:00", "zeit_bis" => "17:00", "wochentage" => "1234567"]);
             }
-            $start = (new DateTimeImmutable("2099-01-05 08:00", tz()))->getTimestamp();
-            Db::einfuegen("buchungen", ["aktion_id" => 1, "beginn" => $start, "ende" => $start + 2700, "name" => "N", "email" => "n@example.invalid", "uid" => "u1", "token" => "t1", "erstellt" => 0]);
+            $beginn = (new DateTimeImmutable("2099-01-05 08:00", tz()))->getTimestamp();
+            Db::einfuegen("buchungen", ["aktion_id" => 1, "beginn" => $beginn, "ende" => $beginn + 2700, "name" => "N", "email" => "n@example.invalid", "uid" => "u1", "token" => "t1", "erstellt" => 0]);
             echo count(Buchung::freieTermine(Buchung::aktion(2)));
         ');
-        $previous = getenv('TB_CONFIG');
+        $vorher = getenv('TB_CONFIG');
         putenv("TB_CONFIG=$tmp/config.php");
-        $output = [];
-        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$tmp/run.php") . ' 2>&1', $output);
-        putenv("TB_CONFIG=$previous");
+        $ausgabe = [];
+        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$tmp/run.php") . ' 2>&1', $ausgabe);
+        putenv("TB_CONFIG=$vorher");
         array_map('unlink', glob("$tmp/{,.}[!.]*", GLOB_BRACE));
         rmdir($tmp);
-        return implode("\n", $output);
+        return implode("\n", $ausgabe);
     };
-    pruefe('Doppelbuchung: andere Aktion derselben Person ist gesperrt', $freeSlots([]), '35');
-    pruefe('Doppelbuchung: Aktion einer anderen Person bleibt frei', $freeSlots([], 2), '36');
-    pruefe('Doppelbuchung: Sperre lässt sich abschalten', $freeSlots(['block_other_actions' => false]), '36');
+    pruefe('Doppelbuchung: andere Aktion derselben Person ist gesperrt', $freieTermine([]), '35');
+    pruefe('Doppelbuchung: Aktion einer anderen Person bleibt frei', $freieTermine([], 2), '36');
+    pruefe('Doppelbuchung: Sperre lässt sich abschalten', $freieTermine(['andere_aktionen_sperren' => false]), '36');
 }
 
 // --- Host-Header: ohne feste Adresse nur vertraute Hosts
-$defaults = config()['trusted_hosts'];
-pruefe('Host: localhost mit und ohne Port', [is_trusted_host('localhost', $defaults), is_trusted_host('LOCALHOST:8080', $defaults), is_trusted_host('127.0.0.1', $defaults), is_trusted_host('[::1]:8080', $defaults)], [true, true, true, true]);
-pruefe('Host: fremde und leere Werte', [is_trusted_host('boese.example', $defaults), is_trusted_host('localhost.boese.example', $defaults), is_trusted_host('localhost@boese.example', $defaults), is_trusted_host('', $defaults)], [false, false, false, false]);
-pruefe('Host: eigene Liste ersetzt die Vorgabe', [is_trusted_host('Intern.Example:8096', ['intern.example']), is_trusted_host('localhost', ['intern.example'])], [true, false]);
-pruefe('Host: ungültige Einträge werden erkannt', invalid_trusted_hosts(['intern.example', '[::1]', 'https://a.example', 'a.example/pfad', 'a b', 'a.example:80']), ['https://a.example', 'a.example/pfad', 'a b', 'a.example:80']);
-putenv('TB_TRUSTED_HOSTS=intern.example, 192.168.1.5');
-putenv('TB_BLOCK_OTHER_ACTIONS=false');
-$fromEnv = require __DIR__ . '/../deploy/config.env.php';
-putenv('TB_TRUSTED_HOSTS');
-putenv('TB_BLOCK_OTHER_ACTIONS');
-pruefe('Docker: Umgebungsvariablen kommen an', [$fromEnv['trusted_hosts'], $fromEnv['block_other_actions']], [['intern.example', '192.168.1.5'], false]);
-pruefe('Docker: ohne TB_TRUSTED_HOSTS gilt die Vorgabe', array_key_exists('trusted_hosts', require __DIR__ . '/../deploy/config.env.php'), false);
+$vorgabe = config()['vertraute_hosts'];
+pruefe('Host: localhost mit und ohne Port', [host_vertraut('localhost', $vorgabe), host_vertraut('LOCALHOST:8080', $vorgabe), host_vertraut('127.0.0.1', $vorgabe), host_vertraut('[::1]:8080', $vorgabe)], [true, true, true, true]);
+pruefe('Host: fremde und leere Werte', [host_vertraut('boese.example', $vorgabe), host_vertraut('localhost.boese.example', $vorgabe), host_vertraut('localhost@boese.example', $vorgabe), host_vertraut('', $vorgabe)], [false, false, false, false]);
+pruefe('Host: eigene Liste ersetzt die Vorgabe', [host_vertraut('Intern.Example:8096', ['intern.example']), host_vertraut('localhost', ['intern.example'])], [true, false]);
+pruefe('Host: ungültige Einträge werden erkannt', ungueltige_vertraute_hosts(['intern.example', '[::1]', 'https://a.example', 'a.example/pfad', 'a b', 'a.example:80']), ['https://a.example', 'a.example/pfad', 'a b', 'a.example:80']);
+putenv('TB_VERTRAUTE_HOSTS=intern.example, 192.168.1.5');
+putenv('TB_ANDERE_AKTIONEN_SPERREN=false');
+$ausUmgebung = require __DIR__ . '/../deploy/config.env.php';
+putenv('TB_VERTRAUTE_HOSTS');
+putenv('TB_ANDERE_AKTIONEN_SPERREN');
+pruefe('Docker: Umgebungsvariablen kommen an', [$ausUmgebung['vertraute_hosts'], $ausUmgebung['andere_aktionen_sperren']], [['intern.example', '192.168.1.5'], false]);
+pruefe('Docker: ohne TB_VERTRAUTE_HOSTS gilt die Vorgabe', array_key_exists('vertraute_hosts', require __DIR__ . '/../deploy/config.env.php'), false);
 
 echo ($fehler === 0 ? "✓ alle $anzahl Prüfungen bestanden\n" : "$fehler von $anzahl Prüfungen fehlgeschlagen\n");
 exit($fehler === 0 ? 0 : 1);
