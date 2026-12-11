@@ -10,21 +10,21 @@ declare(strict_types=1);
  *   <wurzel>/public/ bzw. html/   Webroot
  */
 
-define('TB_WURZEL', dirname(__DIR__));
-const TB_VERSION = '1.0.0';
+define('PB_ROOT', dirname(__DIR__));
+const PB_VERSION = '2.0.0';
 
-require __DIR__ . '/hilfen.php';
+require __DIR__ . '/helpers.php';
 require __DIR__ . '/Db.php';
 require __DIR__ . '/Ical.php';
 require __DIR__ . '/CalDav.php';
 require __DIR__ . '/Slots.php';
-require __DIR__ . '/Felder.php';
+require __DIR__ . '/Fields.php';
 require __DIR__ . '/Mailer.php';
-require __DIR__ . '/Buchung.php';
-require __DIR__ . '/Nutzer.php';
+require __DIR__ . '/Booking.php';
+require __DIR__ . '/User.php';
 require __DIR__ . '/Auth.php';
-require __DIR__ . '/Vorlagen.php';
-require __DIR__ . '/ansicht.php';
+require __DIR__ . '/Templates.php';
+require __DIR__ . '/view.php';
 
 function config(): array
 {
@@ -32,59 +32,59 @@ function config(): array
     if ($config !== null) {
         return $config;
     }
-    $standard = [
-        'basis_url' => '',
-        'zeitzone' => 'Europe/Berlin',
+    $defaults = [
+        'base_url' => '',
+        'timezone' => 'Europe/Berlin',
         // Buchungen anderer Aktionen derselben Person sperren die Zeit
-        'andere_aktionen_sperren' => true,
-        // Ist basis_url leer, werden nur Anfragen an diese Hosts angenommen
-        'vertraute_hosts' => ['localhost', '127.0.0.1', '[::1]'],
-        'daten_dir' => TB_WURZEL . '/var',
-        'admin' => ['benutzer' => 'admin', 'passwort_hash' => ''],
-        'caldav' => ['benutzer' => '', 'passwort' => ''],
-        'schluessel' => '',
+        'block_other_event_types' => true,
+        // Ist base_url leer, werden nur Anfragen an diese Hosts angenommen
+        'trusted_hosts' => ['localhost', '127.0.0.1', '[::1]'],
+        'data_dir' => PB_ROOT . '/var',
+        'admin' => ['user' => 'admin', 'password_hash' => ''],
+        'caldav' => ['user' => '', 'password' => ''],
+        'secret_key' => '',
         'mail' => [
-            'testmodus' => true,
-            'absender' => 'termine@example.invalid',
-            'absender_name' => 'Terminbuchung',
+            'test_mode' => true,
+            'sender' => 'termine@example.invalid',
+            'sender_name' => 'PlanBar',
             'smtp_host' => '',
             'smtp_port' => 587,
-            'smtp_sicherheit' => 'tls',
-            'smtp_benutzer' => '',
-            'smtp_passwort' => '',
+            'smtp_security' => 'tls',
+            'smtp_user' => '',
+            'smtp_password' => '',
         ],
-        'einbetten_erlaubt' => [],
+        'embed_allowed' => [],
         // Vorgaben für die Einstellungen der Nutzerverwaltung, solange dort nichts gespeichert ist
-        // (firma, logo_url, farbe, kontakt_hinweis, fusszeile, impressum_url, datenschutz_url)
-        'vorgaben' => [],
+        // (firma, logo_url, farbe, contact_note, fusszeile, imprint_url, privacy_url)
+        'presets' => [],
     ];
-    $datei = getenv('TB_CONFIG') ?: TB_WURZEL . '/config.php';
-    $eigen = is_file($datei) ? require $datei : [];
-    if (!is_array($eigen)) {
-        $eigen = [];
+    $file = getenv('PB_CONFIG') ?: PB_ROOT . '/config.php';
+    $own = is_file($file) ? require $file : [];
+    if (!is_array($own)) {
+        $own = [];
     }
-    $config = array_replace_recursive($standard, $eigen);
+    $config = array_replace_recursive($defaults, $own);
     // Listen nicht zusammenführen, sondern ersetzen
-    if (isset($eigen['einbetten_erlaubt'])) {
-        $config['einbetten_erlaubt'] = (array) $eigen['einbetten_erlaubt'];
+    if (isset($own['embed_allowed'])) {
+        $config['embed_allowed'] = (array) $own['embed_allowed'];
     }
-    if (isset($eigen['vertraute_hosts'])) {
-        $config['vertraute_hosts'] = (array) $eigen['vertraute_hosts'];
+    if (isset($own['trusted_hosts'])) {
+        $config['trusted_hosts'] = (array) $own['trusted_hosts'];
     }
     return $config;
 }
 
-date_default_timezone_set(config()['zeitzone']);
+date_default_timezone_set(config()['timezone']);
 
 // Ohne feste Adresse stammen alle Links aus dem Host-Header. Den wählt der Absender frei, deshalb nur vertraute Hosts.
-if (PHP_SAPI !== 'cli' && (string) config()['basis_url'] === ''
-    && !host_vertraut((string) ($_SERVER['HTTP_HOST'] ?? ''), config()['vertraute_hosts'])) {
-    foreach (ungueltige_vertraute_hosts(config()['vertraute_hosts']) as $eintrag) {
-        protokoll("Einstellung vertraute_hosts: „{$eintrag}“ ist kein Hostname. Bitte nur den Namen ohne http://, Port und Pfad eintragen, z. B. intern.example.de.");
+if (PHP_SAPI !== 'cli' && (string) config()['base_url'] === ''
+    && !is_trusted_host((string) ($_SERVER['HTTP_HOST'] ?? ''), config()['trusted_hosts'])) {
+    foreach (invalid_trusted_hosts(config()['trusted_hosts']) as $entry) {
+        log_error("Einstellung trusted_hosts: „{$entry}“ ist kein Hostname. Bitte nur den Namen ohne http://, Port und Pfad eintragen, z. B. intern.example.de.");
     }
     http_response_code(503);
     header('Content-Type: text/plain; charset=utf-8');
     exit('PlanBar ist noch nicht fertig eingerichtet. Bitte tragen Sie die öffentliche Adresse ein: '
-        . 'TB_BASIS_URL (Docker) bzw. basis_url in config.php.');
+        . 'PB_BASE_URL (Docker) bzw. base_url in config.php.');
 }
 mb_internal_encoding('UTF-8');

@@ -1,8 +1,8 @@
 # Schnellstart mit Docker Compose (Repo-Wurzel):
-#   cp deploy/env.example .env      # ausfüllen, mindestens TB_SCHLUESSEL (openssl rand -base64 32)
+#   cp deploy/env.example .env      # ausfüllen, mindestens PB_SECRET_KEY (openssl rand -base64 32)
 #   docker compose up -d --build
-#   docker compose exec planbar php bin/admin-hash.php   # Hash als TB_ADMIN_PASSWORT_HASH in die .env, dann erneut up -d
-# Danach http://localhost:8080/admin/ öffnen. Für HTTPS einen Reverse Proxy davorsetzen und TB_BASIS_URL setzen.
+#   docker compose exec planbar php bin/admin-hash.php   # Hash als PB_ADMIN_PASSWORD_HASH in die .env, dann erneut up -d
+# Danach http://localhost:8080/admin/ öffnen. Für HTTPS einen Reverse Proxy davorsetzen und PB_BASE_URL setzen.
 # Betrieb hinter einem Reverse Proxy ohne offenen Port: deploy/docker-compose.yml (siehe README).
 services:
   planbar:
@@ -11,16 +11,16 @@ services:
       dockerfile: deploy/Dockerfile
     image: planbar:latest
     restart: unless-stopped
-    # Alle Einstellungen der Anwendung (TB_…), Vorlage: deploy/env.example
+    # Alle Einstellungen der Anwendung (PB_…), Vorlage: deploy/env.example
     env_file:
       - path: ./.env
         required: true
     environment:
-      TZ: ${TB_ZEITZONE:-Europe/Berlin}
+      TZ: ${PB_TIMEZONE:-Europe/Berlin}
     ports:
-      - "${TB_PORT:-8080}:80"
+      - "${PB_PORT:-8080}:80"
     volumes:
-      - daten:/var/www/app/var
+      - data:/var/www/app/var
 
 volumes:
-  daten:
+  data:

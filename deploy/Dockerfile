@@ -6,7 +6,7 @@ FROM php:8.3-apache-bookworm
 RUN a2enmod rewrite headers remoteip \
     && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 
-COPY deploy/php.ini "$PHP_INI_DIR/conf.d/zz-terminbuchung.ini"
+COPY deploy/php.ini "$PHP_INI_DIR/conf.d/zz-planbar.ini"
 COPY deploy/apache.conf /etc/apache2/sites-available/000-default.conf
 
 WORKDIR /var/www/app

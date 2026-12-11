@@ -4,68 +4,68 @@ declare(strict_types=1);
 /** Sitzungen für die Bereiche „planer“ (Mitarbeiter) und „admin“ (Nutzerverwaltung). */
 final class Auth
 {
-    private const ABLAUF = 8 * 3600;
+    private const EXPIRY = 8 * 3600;
 
-    public static function sitzung(string $bereich): void
+    public static function session(string $area): void
     {
-        $https = ist_https();
-        session_name('tb_' . $bereich);
+        $https = is_https();
+        session_name('pb_' . $area);
         session_set_cookie_params([
             'lifetime' => 0,
-            'path' => (parse_url(basis_url(), PHP_URL_PATH) ?: '') . '/' . $bereich . '/',
+            'path' => (parse_url(base_url(), PHP_URL_PATH) ?: '') . '/' . $area . '/',
             'httponly' => true,
             'secure' => $https,
             // In Nextcloud „Externe Seiten“ läuft die Seite in einem iframe einer anderen Domain
             'samesite' => $https ? 'None' : 'Lax',
         ]);
         session_start();
-        if (!empty($_SESSION['angemeldet']) && time() - (int) ($_SESSION['zuletzt'] ?? 0) > self::ABLAUF) {
+        if (!empty($_SESSION['logged_in']) && time() - (int) ($_SESSION['last_seen'] ?? 0) > self::EXPIRY) {
             $_SESSION = [];
             session_regenerate_id(true);
         }
-        if (!empty($_SESSION['angemeldet'])) {
-            $_SESSION['zuletzt'] = time();
+        if (!empty($_SESSION['logged_in'])) {
+            $_SESSION['last_seen'] = time();
         }
     }
 
-    public static function angemeldet(): bool
+    public static function loggedIn(): bool
     {
-        return !empty($_SESSION['angemeldet']);
+        return !empty($_SESSION['logged_in']);
     }
 
-    public static function anmelden(array $daten): void
+    public static function login(array $data): void
     {
         session_regenerate_id(true);
-        $_SESSION = ['angemeldet' => true, 'zuletzt' => time()] + $daten;
+        $_SESSION = ['logged_in' => true, 'last_seen' => time()] + $data;
     }
 
-    public static function abmelden(): never
+    public static function logout(): never
     {
         $_SESSION = [];
         session_destroy();
-        weiterleiten('./');
+        redirect('./');
     }
 
     /** Drosselung prüfen; liefert Fehlermeldung oder null. */
-    public static function gesperrt(): ?string
+    public static function locked(): ?string
     {
-        return drossel('login', 5, 900, false) ? null : 'Zu viele Fehlversuche. Bitte warten Sie 15 Minuten.';
+        return throttle('login', 5, 900, false) ? null : 'Zu viele Fehlversuche. Bitte warten Sie 15 Minuten.';
     }
 
-    public static function fehlversuch(): string
+    public static function failedAttempt(): string
     {
-        drossel('login', 5, 900);
+        throttle('login', 5, 900);
         usleep(500000);
         return 'Anmeldename oder Passwort ist falsch.';
     }
 
-    public static function formular(string $titel, string $fehler, string $hinweis = '', string $feld = 'Benutzername'): string
+    public static function form(string $title, string $errors, string $note = '', string $field = 'Benutzername'): string
     {
-        return '<form method="post" action="?s=anmelden" class="schmal anmeldung">' . csrf_feld()
-            . '<h1>' . e($titel) . '</h1>' . ($hinweis !== '' ? '<p class="hilfe">' . e($hinweis) . '</p>' : '')
-            . ($fehler ? '<div class="meldung fehler" role="alert">' . e($fehler) . '</div>' : '')
-            . '<div class="feld"><label for="benutzer">' . e($feld) . '</label><input id="benutzer" name="benutzer" autocomplete="username"' . ($feld === 'Benutzername' ? '' : ' inputmode="email"') . ' required autofocus value="' . e($_POST['benutzer'] ?? '') . '"></div>'
-            . '<div class="feld"><label for="passwort">Passwort</label><input id="passwort" name="passwort" type="password" autocomplete="current-password" required></div>'
+        return '<form method="post" action="?s=login" class="schmal anmeldung">' . csrf_field()
+            . '<h1>' . e($title) . '</h1>' . ($note !== '' ? '<p class="hilfe">' . e($note) . '</p>' : '')
+            . ($errors ? '<div class="meldung fehler" role="alert">' . e($errors) . '</div>' : '')
+            . '<div class="feld"><label for="benutzer">' . e($field) . '</label><input id="benutzer" name="user" autocomplete="username"' . ($field === 'Benutzername' ? '' : ' inputmode="email"') . ' required autofocus value="' . e($_POST['user'] ?? '') . '"></div>'
+            . '<div class="feld"><label for="passwort">Passwort</label><input id="passwort" name="password" type="password" autocomplete="current-password" required></div>'
             . '<div class="aktionen links"><button class="knopf primaer" type="submit">Anmelden</button></div></form>';
     }
 }

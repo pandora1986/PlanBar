@@ -1,18 +1,18 @@
 # PlanBar
 
-PlanBar ist eine Online-Terminbuchung für Kunden mit Nextcloud-Kalender (eigene Nextcloud oder gehostet, z. B. Hetzner Storage Share). Eine schlanke, selbst gehostete Alternative zu kommerziellen Terminbuchungsdiensten: PHP + SQLite, ohne Composer, ohne externe Datenbank, ohne Cookies im öffentlichen Teil.
+PlanBar ist eine Online-Terminbuchung für Kunden mit CalDAV-Kalender, z. B. Nextcloud (eigene Instanz oder gehostet wie Hetzner Storage Share). Eine schlanke, selbst gehostete Alternative zu kommerziellen Terminbuchungsdiensten: PHP + SQLite, ohne Composer, ohne externe Datenbank, ohne Cookies im öffentlichen Teil.
 
-Kunden buchen über eine öffentliche Seite. Der Termin landet per CalDAV direkt im Nextcloud-Kalender des zuständigen Mitarbeiters, und vorhandene Kalendereinträge blockieren die Zeit.
+Kunden buchen über eine öffentliche Seite. Der Termin landet per CalDAV direkt im Kalender des zuständigen Mitarbeiters, und vorhandene Kalendereinträge blockieren die Zeit.
 
 Drei Bereiche:
 
 | Bereich | Adresse | Wer | Zweck |
 |---|---|---|---|
 | Buchungsseiten | `/<adresse>` | Kunden | Termin buchen, absagen |
-| Terminplaner | `/planer/` | Mitarbeiter (eigenes Konto) | Eigene Aktionen, Zeitfenster, Pflichtfelder, Buchungen, Profil mit Nextcloud-Zugang |
+| Terminplaner | `/planer/` | Mitarbeiter (eigenes Konto) | Eigene Aktionen, Zeitfenster, Pflichtfelder, Buchungen, Profil mit Kalender-Zugang (CalDAV) |
 | Nutzerverwaltung | `/admin/` | Administrator (Zugang aus `.env` bzw. `config.php`) | Mitarbeiter anlegen, sperren, Passwort zurücksetzen, löschen; Design-Vorlagen für die Buchungsseiten; globale Einstellungen. Keine Terminplaner-Funktionen. |
 
-Terminplaner und Nutzerverwaltung lassen sich über die Nextcloud-App „Externe Seiten“ in Nextcloud einbinden.
+Terminplaner und Nutzerverwaltung lassen sich in andere Seiten einbetten, z. B. über die Nextcloud-App „Externe Seiten“.
 
 ## Funktionen
 
@@ -20,7 +20,7 @@ Terminplaner und Nutzerverwaltung lassen sich über die Nextcloud-App „Externe
 - **Zeitfenster pro Aktion**: Datum von/bis, Uhrzeit von/bis und Wochentage, z. B. „17.–19.01., jeweils 08:00–17:00 Uhr“. Mehrere Fenster sind möglich, etwa für eine Mittagspause. Dazu kommen Termindauer, Taktung, Puffer, Mindestvorlauf und Plätze je Termin.
 - **Pflichtfelder**: frei definierbare Felder (Text, Telefon, E-Mail, Zahl, Datum, Auswahlliste, Optionen, Mehrfachauswahl, Bestätigungs-Häkchen, Hinweistext). Jedes Feld ist optional oder Pflicht und wird wahlweise **vor** der Terminauswahl auf einer eigenen Fragen-Seite abgefragt oder danach. Name und E-Mail sind immer Pflicht.
 - **Ablauf**: Fragen → Termin → Ihre Daten → Prüfen → Bestätigung.
-- **Nextcloud-Kalender**:
+- **Kalender per CalDAV** (getestet mit Nextcloud und Radicale):
   - Belegte Zeiten werden live per CalDAV gelesen, Serientermine eingeschlossen.
   - Gebuchte Termine werden eingetragen und bei einer Absage wieder entfernt.
   - Weitere Kalender können zusätzlich Zeiten blockieren.
@@ -30,10 +30,10 @@ Terminplaner und Nutzerverwaltung lassen sich über die Nextcloud-App „Externe
 - **Mitarbeiter arbeiten unabhängig**: Jeder sieht im Terminplaner nur seine eigenen Aktionen und Buchungen.
   - Buchungsliste mit Filter, Absage (wahlweise mit Info an den Kunden) und CSV-Export.
   - Vorschau der freien Termine und Verbindungstest zum Kalender.
-  - Profil: Name, E-Mail, Passwort und eigener Nextcloud-Zugang (Benutzer + App-Passwort). Das App-Passwort wird mit AES-256-GCM verschlüsselt gespeichert, der Schlüssel liegt in `.env` bzw. `config.php`.
+  - Profil: Name, E-Mail, Passwort und eigener Kalender-Zugang (Benutzer + Passwort, bei Nextcloud ein App-Passwort). Das Passwort wird mit AES-256-GCM verschlüsselt gespeichert, der Schlüssel liegt in `.env` bzw. `config.php`.
   - **Anmeldung mit der E-Mail-Adresse**: Der Anmeldename der Mitarbeiter ist ihre E-Mail-Adresse (Groß-/Kleinschreibung egal). Ändern kann sie nur die Verwaltung. Ältere Konten ohne E-Mail-Adresse melden sich mit dem bisherigen Benutzernamen an, bis die Verwaltung eine E-Mail-Adresse einträgt.
 - **Nutzerverwaltung**:
-  - Mitarbeiter anlegen (vorläufiges Passwort, beim ersten Anmelden muss ein eigenes gesetzt werden), sperren, Passwort zurücksetzen, Nextcloud-Zugang entfernen.
+  - Mitarbeiter anlegen (vorläufiges Passwort, beim ersten Anmelden muss ein eigenes gesetzt werden), sperren, Passwort zurücksetzen, Kalender-Zugang entfernen.
   - Löschen nur mit Übertragung der Aktionen an einen anderen Mitarbeiter.
   - Globale Einstellungen: Firmenname, Logo, Farbe, Kontakthinweis, Fußzeile, Impressum, Datenschutz, Systemstatus, Testmail, Mail-Protokoll. Vorgaben dafür lassen sich auch per Umgebungsvariable setzen (siehe *Konfiguration*).
 - **Design-Vorlagen** für die Buchungsseiten:
@@ -42,7 +42,7 @@ Terminplaner und Nutzerverwaltung lassen sich über die Nextcloud-App „Externe
   - Mitarbeiter wählen im Terminplaner je Aktion unter *Design der Buchungsseite* eine Vorlage. Ohne Vorlage gelten Farbe und Logo aus den globalen Einstellungen. Die Vorlage gilt auch für die Absageseite.
   - Mitgeliefert werden zwei Beispiel-Vorlagen als Ausgangspunkt für eigene Hausfarben: **Beispiel: Modern** (Montserrat, Kopfbalken, Zierleiste) und **Beispiel: Sachlich** (Hanken Grotesk, eckige Formen). Sie werden nur angelegt, wenn noch keine Vorlage existiert, und lassen sich frei ändern oder löschen.
   - Die Schriften liegen unter `public/assets/fonts/` und werden vom eigenen Server geladen (keine Google-Fonts-Anfragen). Lizenz: SIL Open Font License 1.1, die Lizenztexte liegen daneben.
-- **Schutz vor Doppelbuchung**: Kurz vor dem Speichern wird unter einer Datenbanksperre noch einmal gegen Kalender und Datenbank geprüft. Eine Buchung sperrt die Zeit auch in den anderen Aktionen derselben Person (abschaltbar mit `andere_aktionen_sperren` bzw. `TB_ANDERE_AKTIONEN_SPERREN`).
+- **Schutz vor Doppelbuchung**: Kurz vor dem Speichern wird unter einer Datenbanksperre noch einmal gegen Kalender und Datenbank geprüft. Eine Buchung sperrt die Zeit auch in den anderen Aktionen derselben Person (abschaltbar mit `block_other_event_types` bzw. `PB_BLOCK_OTHER_EVENT_TYPES`).
 - **Ohne Cookies** im öffentlichen Teil: Der Zustand steckt in den Formularfeldern. Die Seite funktioniert deshalb auch eingebettet (iframe).
 
 ## Aufbau
@@ -51,14 +51,14 @@ Terminplaner und Nutzerverwaltung lassen sich über die Nextcloud-App „Externe
 config.example.php   Vorlage für config.php (Webhosting; Zugangsdaten, nie im Repo)
 docker-compose.yml   Schnellstart mit Docker (Port 8080)
 public/              Webroot: index.php (Buchung), storno.php, planer/, admin/, assets/
-src/                 Code (Db, CalDav, Ical, Slots, Felder, Mailer, Buchung, Nutzer, Auth, Vorlagen, Ansicht)
+src/                 Code (Db, CalDav, Ical, Slots, Fields, Mailer, Booking, User, Auth, Templates, view, helpers)
 bin/                 admin-hash.php (Passwort-Hash), demo.php (Beispiel-Aktion), backup.php (SQLite-Sicherung)
 deploy/              Docker-Image, .env-Vorlage, Compose-Datei und Deploy-Skript für einen VPS hinter Reverse Proxy
 tests/run.php        Unit-Tests ohne Abhängigkeiten
-var/                 entsteht zur Laufzeit: termine.sqlite, fehler.log, mails/ (Testmodus, nur lokal und in Tests)
+var/                 entsteht zur Laufzeit: planbar.sqlite, error.log, mails/ (Testmodus, nur lokal und in Tests)
 ```
 
-Voraussetzungen: PHP ≥ 8.1 mit `pdo_sqlite`, `curl`, `openssl`, `mbstring`, `dom` und `iconv`. Composer und eine Datenbank werden nicht gebraucht.
+Voraussetzungen: PHP ≥ 8.1 mit `pdo_sqlite` (SQLite ≥ 3.25), `curl`, `openssl`, `mbstring`, `dom` und `iconv`. Composer und eine Datenbank werden nicht gebraucht.
 
 ## Lokal testen
 
@@ -78,55 +78,82 @@ Alles, was je Installation verschieden ist, kommt aus der Konfiguration oder wir
 | **Umgebungsvariablen** (`.env`, Vorlage `deploy/env.example`) – Docker | Adresse, Zeitzone, Admin-Zugang, Schlüssel, Mailversand (SMTP), optional Vorgaben für Firmenname, Logo, Farbe und Texte |
 | **`config.php`** (Vorlage `config.example.php`) – Webhosting ohne Docker | dieselben Werte als PHP-Array |
 | **Nutzerverwaltung** `/admin/` | Firmenname, Logo, Akzentfarbe, Kontakthinweis, Fußzeile, Impressum, Datenschutz, Übersichtsseite, Einbetten erlaubt für (z. B. Nextcloud); Design-Vorlagen; Mitarbeiter |
-| **Terminplaner** `/planer/` | je Mitarbeiter: Aktionen, Zeitfenster, Felder, Kalender, Benachrichtigungen, Nextcloud-Zugang |
+| **Terminplaner** `/planer/` | je Mitarbeiter: Aktionen, Zeitfenster, Felder, Kalender, Benachrichtigungen, Kalender-Zugang |
 
 Die Umgebungsvariablen im Docker-Image:
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
-| `TB_BASIS_URL` | – | **Pflicht**, sobald die Anwendung unter einem eigenen Namen erreichbar ist. Öffentliche Adresse ohne `/` am Ende, z. B. `https://termine.example.de` |
-| `TB_VERTRAUTE_HOSTS` | `localhost, 127.0.0.1, [::1]` | Nur bei leerer `TB_BASIS_URL`: angenommene Hostnamen (`config.php`: `vertraute_hosts`). Andere Aufrufe beantwortet PlanBar mit HTTP 503 |
-| `TB_ZEITZONE` | `Europe/Berlin` | Zeitzone für Termine und Container |
-| `TB_ANDERE_AKTIONEN_SPERREN` | `true` | Eine Buchung sperrt die Zeit auch in allen anderen Aktionen derselben Person. `false` = Aktionen laufen parallel, dann sperrt nur der Kalender (`config.php`: `andere_aktionen_sperren`) |
-| `TB_ADMIN_BENUTZER` | `admin` | Anmeldename der Nutzerverwaltung |
-| `TB_ADMIN_PASSWORT_HASH` | – | Hash aus `php bin/admin-hash.php`, in 'einfachen Anführungszeichen' |
-| `TB_SCHLUESSEL` | – | **Pflicht.** `openssl rand -base64 32`, danach nie mehr ändern |
-| `TB_MAIL_TESTMODUS` | `true` | `true` = Mails nur unter `var/mails/` ablegen (Mail-Protokoll in der Nutzerverwaltung) |
-| `TB_MAIL_ABSENDER`, `TB_MAIL_ABSENDER_NAME` | `termine@example.invalid`, `Terminbuchung` | Absender; der Name wird durch den Firmennamen ersetzt, sobald einer gesetzt ist |
-| `TB_SMTP_HOST`, `TB_SMTP_PORT`, `TB_SMTP_SICHERHEIT`, `TB_SMTP_BENUTZER`, `TB_SMTP_PASSWORT` | –, `587`, `tls` | SMTP-Versand (`tls` = STARTTLS, `ssl`, `keine`). Im Container nötig, dort gibt es kein `mail()` |
-| `TB_EINBETTEN_ERLAUBT` | – | Optional, normalerweise leer: zusätzliche Adressen (durch Komma getrennt), unter denen Terminplaner und Nutzerverwaltung eingebettet werden dürfen. Üblich ist die Einstellung in der Nutzerverwaltung |
-| `TB_CALDAV_BENUTZER`, `TB_CALDAV_PASSWORT` | – | Optional: zentraler Nextcloud-Zugang für Mitarbeiter ohne eigenen |
-| `TB_FIRMA`, `TB_LOGO_URL`, `TB_FARBE`, `TB_KONTAKT_HINWEIS`, `TB_FUSSZEILE`, `TB_IMPRESSUM_URL`, `TB_DATENSCHUTZ_URL`, `TB_UEBERSICHT` | – | Vorgaben für die Einstellungen der Nutzerverwaltung (Zeilenumbrüche als `\n`) |
-| `TB_PORT` | `8080` | Nur `docker-compose.yml` in der Repo-Wurzel: Port auf dem Host |
-| `PROXY_NETZ` | `proxy` | Nur `deploy/docker-compose.yml`: Docker-Netz des Reverse Proxy |
+| `PB_BASE_URL` | – | **Pflicht**, sobald die Anwendung unter einem eigenen Namen erreichbar ist. Öffentliche Adresse ohne `/` am Ende, z. B. `https://termine.example.de` |
+| `PB_TRUSTED_HOSTS` | `localhost, 127.0.0.1, [::1]` | Nur bei leerer `PB_BASE_URL`: angenommene Hostnamen (`config.php`: `trusted_hosts`). Andere Aufrufe beantwortet PlanBar mit HTTP 503 |
+| `PB_TIMEZONE` | `Europe/Berlin` | Zeitzone für Termine und Container |
+| `PB_BLOCK_OTHER_EVENT_TYPES` | `true` | Eine Buchung sperrt die Zeit auch in allen anderen Aktionen derselben Person. `false` = Aktionen laufen parallel, dann sperrt nur der Kalender (`config.php`: `block_other_event_types`) |
+| `PB_ADMIN_USER` | `admin` | Anmeldename der Nutzerverwaltung |
+| `PB_ADMIN_PASSWORD_HASH` | – | Hash aus `php bin/admin-hash.php`, in 'einfachen Anführungszeichen' |
+| `PB_SECRET_KEY` | – | **Pflicht.** `openssl rand -base64 32`, danach nie mehr ändern |
+| `PB_MAIL_TEST_MODE` | `true` | `true` = Mails nur unter `var/mails/` ablegen (Mail-Protokoll in der Nutzerverwaltung) |
+| `PB_MAIL_SENDER`, `PB_MAIL_SENDER_NAME` | `termine@example.invalid`, `PlanBar` | Absender; der Name wird durch den Firmennamen ersetzt, sobald einer gesetzt ist |
+| `PB_SMTP_HOST`, `PB_SMTP_PORT`, `PB_SMTP_SECURITY`, `PB_SMTP_USER`, `PB_SMTP_PASSWORD` | –, `587`, `tls` | SMTP-Versand (`tls` = STARTTLS, `ssl`, `none`). Im Container nötig, dort gibt es kein `mail()` |
+| `PB_EMBED_ALLOWED` | – | Optional, normalerweise leer: zusätzliche Adressen (durch Komma getrennt), unter denen Terminplaner und Nutzerverwaltung eingebettet werden dürfen. Üblich ist die Einstellung in der Nutzerverwaltung |
+| `PB_CALDAV_USER`, `PB_CALDAV_PASSWORD` | – | Optional: zentraler CalDAV-Zugang für Mitarbeiter ohne eigenen |
+| `PB_COMPANY`, `PB_LOGO_URL`, `PB_COLOR`, `PB_CONTACT_NOTE`, `PB_FOOTER`, `PB_IMPRINT_URL`, `PB_PRIVACY_URL`, `PB_OVERVIEW` | – | Vorgaben für die Einstellungen der Nutzerverwaltung (Zeilenumbrüche als `\n`) |
+| `PB_PORT` | `8080` | Nur `docker-compose.yml` in der Repo-Wurzel: Port auf dem Host |
+| `PROXY_NETWORK` | `proxy` | Nur `deploy/docker-compose.yml`: Docker-Netz des Reverse Proxy |
 
-**Vorgaben und Nutzerverwaltung:** Ein in der Nutzerverwaltung gespeicherter Wert hat immer Vorrang. Bleibt ein Feld dort leer, gilt die Vorgabe aus der Umgebung bzw. `config.php`. Wer alles über die Oberfläche pflegen will, lässt `TB_FIRMA` usw. leer.
+**Vorgaben und Nutzerverwaltung:** Ein in der Nutzerverwaltung gespeicherter Wert hat immer Vorrang. Bleibt ein Feld dort leer, gilt die Vorgabe aus der Umgebung bzw. `config.php`. Wer alles über die Oberfläche pflegen will, lässt `PB_COMPANY` usw. leer.
 
 ## Schnellstart mit Docker
 
 ```sh
 git clone https://github.com/pandora1986/PlanBar.git planbar && cd planbar
 cp deploy/env.example .env
-sed -i "s|^TB_SCHLUESSEL=.*|TB_SCHLUESSEL=$(openssl rand -base64 32)|" .env
+sed -i "s|^PB_SECRET_KEY=.*|PB_SECRET_KEY=$(openssl rand -base64 32)|" .env
 docker compose up -d --build
-docker compose exec planbar php bin/admin-hash.php   # Ausgabe als TB_ADMIN_PASSWORT_HASH in die .env
+docker compose exec planbar php bin/admin-hash.php   # Ausgabe als PB_ADMIN_PASSWORD_HASH in die .env
 docker compose up -d                                       # .env neu einlesen
 ```
 
-Danach `http://localhost:8080/admin/` öffnen, unter *Einstellungen* Firmenname usw. eintragen und unter *Mitarbeiter* die Konten anlegen. Für den echten Betrieb einen Reverse Proxy mit HTTPS davorsetzen, `TB_BASIS_URL` setzen und den Mailversand einrichten (`TB_SMTP_…`, `TB_MAIL_TESTMODUS=false`). Die Datenbank liegt im Volume `daten`.
+Danach `http://localhost:8080/admin/` öffnen, unter *Einstellungen* Firmenname usw. eintragen und unter *Mitarbeiter* die Konten anlegen. Für den echten Betrieb einen Reverse Proxy mit HTTPS davorsetzen, `PB_BASE_URL` setzen und den Mailversand einrichten (`PB_SMTP_…`, `PB_MAIL_TEST_MODE=false`). Die Datenbank liegt im Volume `data`.
 
-**Update einer bestehenden Installation:** Ist `TB_BASIS_URL` bzw. `basis_url` leer, vor dem Update eintragen. Sonst antwortet PlanBar unter dem eigenen Namen mit HTTP 503. Grund: Die Links in den Mails kamen sonst aus dem frei wählbaren `Host`-Header.
+**Update einer bestehenden Installation:** Ist `PB_BASE_URL` bzw. `base_url` leer, vor dem Update eintragen. Sonst antwortet PlanBar unter dem eigenen Namen mit HTTP 503. Grund: Die Links in den Mails kamen sonst aus dem frei wählbaren `Host`-Header.
+
+## Update von PlanBar 1 (Terminbuchung)
+
+Mit Version 2 heißen alle Einstellungen, Datenbanktabellen und technischen Namen englisch, das Präfix der Umgebungsvariablen ist `PB_` statt `TB_`. Alte Namen werden nicht mehr gelesen.
+
+- **Datenbank:** wird beim ersten Aufruf automatisch migriert (Tabellen, Spalten und gespeicherte Werte). Aus `var/termine.sqlite` wird `var/planbar.sqlite`. Vorher eine Sicherung anlegen (`php bin/backup.php <datei>`).
+- **`.env` (Docker):** Variablen umbenennen, die Werte bleiben. Auf dem VPS erledigt das `deploy/hetzner-deploy.sh migrate-v1` (siehe unten).
+- **`config.php` (Webhosting):** Schlüssel umbenennen, Vorlage ist `config.example.php`.
+- **Absage-Links und Kalendereinträge** aus Version 1 funktionieren weiter.
+
+| Bis Version 1 | Ab Version 2 |
+|---|---|
+| `TB_BASIS_URL` / `basis_url` | `PB_BASE_URL` / `base_url` |
+| `TB_ZEITZONE` / `zeitzone` | `PB_TIMEZONE` / `timezone` |
+| `TB_SCHLUESSEL` / `schluessel` | `PB_SECRET_KEY` / `secret_key` |
+| `TB_ADMIN_BENUTZER`, `TB_ADMIN_PASSWORT_HASH` / `admin.benutzer`, `admin.passwort_hash` | `PB_ADMIN_USER`, `PB_ADMIN_PASSWORD_HASH` / `admin.user`, `admin.password_hash` |
+| `TB_MAIL_TESTMODUS`, `TB_MAIL_ABSENDER`, `TB_MAIL_ABSENDER_NAME` / `mail.testmodus`, `mail.absender`, `mail.absender_name` | `PB_MAIL_TEST_MODE`, `PB_MAIL_SENDER`, `PB_MAIL_SENDER_NAME` / `mail.test_mode`, `mail.sender`, `mail.sender_name` |
+| `TB_SMTP_HOST`, `TB_SMTP_PORT`, `TB_SMTP_SICHERHEIT`, `TB_SMTP_BENUTZER`, `TB_SMTP_PASSWORT` / `mail.smtp_*` | `PB_SMTP_HOST`, `PB_SMTP_PORT`, `PB_SMTP_SECURITY`, `PB_SMTP_USER`, `PB_SMTP_PASSWORD` / `mail.smtp_host`, `smtp_port`, `smtp_security`, `smtp_user`, `smtp_password` |
+| `TB_CALDAV_BENUTZER`, `TB_CALDAV_PASSWORT` / `caldav.benutzer`, `caldav.passwort` | `PB_CALDAV_USER`, `PB_CALDAV_PASSWORD` / `caldav.user`, `caldav.password` |
+| `TB_EINBETTEN_ERLAUBT` / `einbetten_erlaubt` | `PB_EMBED_ALLOWED` / `embed_allowed` |
+| `TB_VERTRAUTE_HOSTS` / `vertraute_hosts` | `PB_TRUSTED_HOSTS` / `trusted_hosts` |
+| `TB_ANDERE_AKTIONEN_SPERREN` / `andere_aktionen_sperren` | `PB_BLOCK_OTHER_EVENT_TYPES` / `block_other_event_types` |
+| `TB_FIRMA`, `TB_LOGO_URL`, `TB_FARBE`, `TB_KONTAKT_HINWEIS`, `TB_FUSSZEILE`, `TB_IMPRESSUM_URL`, `TB_DATENSCHUTZ_URL`, `TB_UEBERSICHT` / `vorgaben` | `PB_COMPANY`, `PB_LOGO_URL`, `PB_COLOR`, `PB_CONTACT_NOTE`, `PB_FOOTER`, `PB_IMPRINT_URL`, `PB_PRIVACY_URL`, `PB_OVERVIEW` / `presets` |
+| `TB_PORT`, `PROXY_NETZ` | `PB_PORT`, `PROXY_NETWORK` |
+| `daten_dir` | `data_dir` |
 
 ## Einrichtung
 
-### 1. Nextcloud (Storage Share)
+### 1. Kalender (CalDAV), Beispiel Nextcloud
 
-Jeder Mitarbeiter macht das mit seinem eigenen Nextcloud-Konto:
+PlanBar braucht je Mitarbeiter einen CalDAV-Kalender mit Schreibrecht. Für Nextcloud (auch Storage Share) macht das jeder Mitarbeiter mit seinem eigenen Konto:
 
 1. Optional einen eigenen Kalender für Online-Buchungen anlegen, z. B. „Termine Online“. Der normale Kalender geht auch.
 2. *Persönliche Einstellungen → Sicherheit → Neues App-Passwort erstellen*, Name z. B. „Terminplaner“.
 3. CalDAV-Adresse des Kalenders kopieren: Kalender-App → „…“ am Kalender → *Interne Adresse kopieren*. Das Format ist `https://<host>/remote.php/dav/calendars/<benutzer>/<kalender>/`.
 4. Im Terminplaner unter *Profil* den Nextcloud-Benutzernamen und das App-Passwort eintragen und die Kalender-Adresse in der Aktion.
+
+Andere CalDAV-Server funktionieren genauso: Benutzername und Passwort (bzw. App-Passwort) ins Profil, die CalDAV-Adresse des Kalenders in die Aktion.
 
 Optional: App **Externe Seiten** (External sites) installieren und `https://termine.example.de/planer/` für die Mitarbeiter eintragen, `https://termine.example.de/admin/` nur für die Verwaltung. Damit der Browser die Seiten im Rahmen anzeigt, in der Nutzerverwaltung unter *Einstellungen → Einbetten erlaubt für* die Adresse der Nextcloud eintragen, z. B. `https://cloud.example.de`.
 
@@ -135,23 +162,23 @@ Optional: App **Externe Seiten** (External sites) installieren und `https://term
 1. Ordner hochladen, z. B. nach `termine/`: `public/`, `src/`, `bin/` und `config.example.php`.
 2. Die Domain bzw. Subdomain auf `termine/public` als Dokumentenverzeichnis zeigen lassen. `src/`, `var/` und `config.php` liegen dann außerhalb des Webroots.
 3. `config.example.php` nach `config.php` kopieren und ausfüllen:
-   - `basis_url`
-   - `schluessel`: einmal erzeugen mit `php -r 'echo base64_encode(random_bytes(32)), PHP_EOL;'` und **nie mehr ändern**, sonst müssen alle Mitarbeiter ihr App-Passwort neu eintragen
-   - `mail` (Absender, `testmodus => false`)
-   - `admin.passwort_hash`: mit `php bin/admin-hash.php` erzeugen
-   - optional `vorgaben` (Firmenname, Logo, Farbe …), sonst alles in der Nutzerverwaltung
+   - `base_url`
+   - `secret_key`: einmal erzeugen mit `php -r 'echo base64_encode(random_bytes(32)), PHP_EOL;'` und **nie mehr ändern**, sonst müssen alle Mitarbeiter ihr App-Passwort neu eintragen
+   - `mail` (`sender`, `test_mode => false`)
+   - `admin.password_hash`: mit `php bin/admin-hash.php` erzeugen
+   - optional `presets` (Firmenname, Logo, Farbe …), sonst alles in der Nutzerverwaltung
 4. Das PHP muss `termine/var/` beschreiben können. Der Ordner wird beim ersten Aufruf angelegt.
 5. `https://termine.example.de/admin/` öffnen und unter *Einstellungen* Firmenname, Kontakthinweis und Datenschutz-Link eintragen. Danach *Testmail senden*.
 6. Unter *Mitarbeiter* die Konten anlegen. Die angezeigten Zugangsdaten (Adresse, E-Mail-Adresse als Anmeldename, vorläufiges Passwort) an die Mitarbeiter weitergeben.
-7. Die Mitarbeiter melden sich unter `/planer/` an, setzen ein eigenes Passwort, hinterlegen im Profil ihren Nextcloud-Zugang und legen ihre erste Aktion an.
+7. Die Mitarbeiter melden sich unter `/planer/` an, setzen ein eigenes Passwort, hinterlegen im Profil ihren Kalender-Zugang und legen ihre erste Aktion an.
 
 Zugangsdaten gehören nur in `config.php` bzw. `.env`, nie ins Repo (beide stehen in `.gitignore`).
 
 ### Hinweise
 
-- **Terminplaner/Nutzerverwaltung im iframe**: Die Sitzung nutzt bei HTTPS das Cookie-Attribut `SameSite=None`. Browser, die Cookies von Drittseiten grundsätzlich sperren (Safari, Firefox im strengen Modus), lassen die Anmeldung in „Externe Seiten“ trotzdem scheitern. Dann die Seite in einem neuen Tab öffnen. Am wenigsten Probleme gibt es mit einer Subdomain derselben Domain wie Nextcloud.
-- **Termine in Nextcloud verschieben oder löschen**: Bei Einzelterminen (1 Platz) zählt die Kalenderbelegung. Wer einen gebuchten Termin in Nextcloud verschiebt, blockiert die neue Zeit. Die alte Zeit bleibt aber gesperrt, solange die Buchung im Admin-Bereich nicht abgesagt ist. Absagen deshalb über den Admin-Bereich machen, damit auch der Kunde informiert wird.
-- **Mitarbeiter löschen**: Seine Aktionen samt Buchungen gehen an einen anderen Mitarbeiter. Neue Kalendereinträge laufen dann über dessen Nextcloud-Zugang, die Kalender-Adressen der Aktionen also ggf. anpassen. Wer nur vorübergehend nicht arbeitet, wird besser gesperrt.
+- **Terminplaner/Nutzerverwaltung im iframe**: Die Sitzung nutzt bei HTTPS das Cookie-Attribut `SameSite=None`. Browser, die Cookies von Drittseiten grundsätzlich sperren (Safari, Firefox im strengen Modus), lassen die Anmeldung in „Externe Seiten“ trotzdem scheitern. Dann die Seite in einem neuen Tab öffnen. Am wenigsten Probleme gibt es mit einer Subdomain derselben Domain wie die einbettende Seite (z. B. Nextcloud).
+- **Termine im Kalender verschieben oder löschen**: Bei Einzelterminen (1 Platz) zählt die Kalenderbelegung. Wer einen gebuchten Termin im Kalender verschiebt, blockiert die neue Zeit. Die alte Zeit bleibt aber gesperrt, solange die Buchung im Admin-Bereich nicht abgesagt ist. Absagen deshalb über den Admin-Bereich machen, damit auch der Kunde informiert wird.
+- **Mitarbeiter löschen**: Seine Aktionen samt Buchungen gehen an einen anderen Mitarbeiter. Neue Kalendereinträge laufen dann über dessen Kalender-Zugang, die Kalender-Adressen der Aktionen also ggf. anpassen. Wer nur vorübergehend nicht arbeitet, wird besser gesperrt.
 - **Bestehende Aktionen ohne Mitarbeiter** (aus der Zeit vor der Nutzerverwaltung) zeigt die Nutzerverwaltung an und ordnet sie einem Mitarbeiter zu.
 - **Mehrere Plätze je Termin**: Dann zählen die Buchungen in der Datenbank. Die eigenen Kalendereinträge der Aktion blockieren in diesem Fall nicht.
 
@@ -163,50 +190,59 @@ Statt Webhosting läuft die Anwendung als einzelner Container (PHP 8.3 + Apache)
 |---|---|
 | `deploy/Dockerfile` | Image auf Basis von `php:8.3-apache`, Webroot `public/`, nur `var/` beschreibbar |
 | `deploy/apache.conf`, `deploy/php.ini` | Apache mit echter Besucher-IP aus dem Proxy (`mod_remoteip`), PHP-Produktionseinstellungen |
-| `deploy/docker-compose.yml` | Service `terminbuchung`, Volume `terminbuchung-daten` (SQLite, Log), Einstellungen per `env_file` aus `.env`, Netz des Proxys |
-| `deploy/config.env.php`, `deploy/env.example` | `config.php` im Image liest alle Einstellungen aus Umgebungsvariablen (`TB_…`); Vorlage für die `.env` |
-| `deploy/hetzner-deploy.sh` | Einrichten, Ausliefern, Zurückrollen, Neustart, Status, per SSH vom eigenen Rechner aus |
+| `deploy/docker-compose.yml` | Container `planbar`, Volume `planbar-data` (SQLite, Log), Einstellungen per `env_file` aus `.env`, Netz des Proxys |
+| `deploy/config.env.php`, `deploy/env.example` | `config.php` im Image liest alle Einstellungen aus Umgebungsvariablen (`PB_…`); Vorlage für die `.env` |
+| `deploy/hetzner-deploy.sh` | Einrichten, Ausliefern, Zurückrollen, Neustart, Status, Umzug von Version 1, per SSH vom eigenen Rechner aus |
 | `deploy/hetzner.example.sh` | Vorlage für `deploy/hetzner.sh` (SSH-Ziel, Verzeichnis, Stand). Enthält keine Passwörter |
 
-Auf dem VPS entsteht unter `VPS_ZIEL` (Standard `/root/terminbuchung`):
+Auf dem VPS entsteht unter `VPS_DIR` (Standard `/root/planbar`):
 
 ```
 app/        Code des aktuellen Stands (wird bei jedem Deploy ersetzt), app/REVISION = Commit
-app.alt/    vorheriger Stand für „zurueck“
-.env        Einstellungen und Zugangsdaten (TB_…, chmod 600), gehört dem Server, wird nie überschrieben;
-            optional PROXY_NETZ=<Docker-Netz des nginx Proxy Manager>, Standard „proxy“
+app.old/    vorheriger Stand für „rollback“
+.env        Einstellungen und Zugangsdaten (PB_…, chmod 600), gehört dem Server, wird nie überschrieben;
+            optional PROXY_NETWORK=<Docker-Netz des nginx Proxy Manager>, Standard „proxy“
 backups/    SQLite-Sicherungen vor jedem Deploy (die letzten 14)
 ```
 
 Erstes Einrichten (vom eigenen Rechner mit SSH-Schlüssel für den VPS und einem Checkout dieses Repos):
 
 1. `cp deploy/hetzner.example.sh deploy/hetzner.sh` und SSH-Ziel und Verzeichnis prüfen.
-2. `deploy/hetzner-deploy.sh einrichten`: legt das Verzeichnis an, prüft das Proxy-Netz und lädt `deploy/env.example` als `.env` hoch. `TB_SCHLUESSEL` wird dabei auf dem VPS erzeugt.
+2. `deploy/hetzner-deploy.sh setup`: legt das Verzeichnis an, prüft das Proxy-Netz und lädt `deploy/env.example` als `.env` hoch. `PB_SECRET_KEY` wird dabei auf dem VPS erzeugt.
 3. Auf dem VPS die `.env` ausfüllen (Bedeutung der Werte siehe *Konfiguration*). Dabei gilt:
    - Werte mit `$` oder Leerzeichen in 'einfache Anführungszeichen' setzen, sonst ersetzt Docker Compose die `$`-Teile. Das betrifft vor allem den Passwort-Hash.
-   - **Mail nur per SMTP.** Im Container gibt es kein `mail()`, also `TB_SMTP_HOST`, `TB_SMTP_BENUTZER` und `TB_SMTP_PASSWORT` eintragen und `TB_MAIL_TESTMODUS=false` setzen.
-   - `TB_BASIS_URL` ist die öffentliche Adresse, z. B. `https://termine.example.de`.
-   - Das Admin-Passwort nach dem ersten Deploy vom eigenen Rechner aus setzen: `deploy/hetzner-deploy.sh admin-passwort` fragt es zweimal verdeckt ab, schreibt den Hash in die `.env`, startet den Container neu und prüft, ob das Passwort passt.
-   - Nach jeder Änderung an der `.env`: `deploy/hetzner-deploy.sh neustart`.
+   - **Mail nur per SMTP.** Im Container gibt es kein `mail()`, also `PB_SMTP_HOST`, `PB_SMTP_USER` und `PB_SMTP_PASSWORD` eintragen und `PB_MAIL_TEST_MODE=false` setzen.
+   - `PB_BASE_URL` ist die öffentliche Adresse, z. B. `https://termine.example.de`.
+   - Das Admin-Passwort nach dem ersten Deploy vom eigenen Rechner aus setzen: `deploy/hetzner-deploy.sh admin-password` fragt es zweimal verdeckt ab, schreibt den Hash in die `.env`, startet den Container neu und prüft, ob das Passwort passt.
+   - Nach jeder Änderung an der `.env`: `deploy/hetzner-deploy.sh restart`.
 4. `deploy/hetzner-deploy.sh` liefert `origin/main` aus. Davor fragt es nach, danach wartet es, bis der Container gesund ist.
-5. Im nginx Proxy Manager einen Proxy Host anlegen: Domain z. B. `termine.example.de`, Ziel `http://terminbuchung:80` und SSL mit Let's Encrypt („Force SSL“). Der Proxy Manager setzt `X-Forwarded-For` und `X-Forwarded-Proto` selbst.
+5. Im nginx Proxy Manager einen Proxy Host anlegen: Domain z. B. `termine.example.de`, Ziel `http://planbar:80` und SSL mit Let's Encrypt („Force SSL“). Der Proxy Manager setzt `X-Forwarded-For` und `X-Forwarded-Proto` selbst.
 6. `https://termine.example.de/admin/` öffnen und weiter wie oben ab Schritt 5 (Einstellungen, Testmail, Mitarbeiter).
 
 Im Betrieb:
 
 ```sh
-deploy/hetzner-deploy.sh            # neuen Stand ausliefern (sichert vorher die Datenbank)
-deploy/hetzner-deploy.sh zurueck    # vorherigen Stand wiederherstellen (Datenbank bleibt, wie sie ist)
-deploy/hetzner-deploy.sh neustart   # Container neu erstellen, z. B. nach Änderungen an der .env
-deploy/hetzner-deploy.sh admin-passwort  # Admin-Passwort neu setzen (inkl. Neustart und Prüfung)
-deploy/hetzner-deploy.sh status     # Revision, Container-Status, letzte Sicherungen
+deploy/hetzner-deploy.sh                 # neuen Stand ausliefern (sichert vorher die Datenbank)
+deploy/hetzner-deploy.sh rollback        # vorherigen Stand wiederherstellen (Datenbank bleibt, wie sie ist)
+deploy/hetzner-deploy.sh restart         # Container neu erstellen, z. B. nach Änderungen an der .env
+deploy/hetzner-deploy.sh admin-password  # Admin-Passwort neu setzen (inkl. Neustart und Prüfung)
+deploy/hetzner-deploy.sh status          # Revision, Container-Status, letzte Sicherungen
 # auf dem VPS:
-docker logs -f terminbuchung                                  # Apache-/PHP-Log
-docker exec terminbuchung cat var/fehler.log                  # Fehlerprotokoll der Anwendung
-docker exec terminbuchung php bin/backup.php /tmp/b.sqlite    # Sicherung von Hand
+docker logs -f planbar                                  # Apache-/PHP-Log
+docker exec planbar cat var/error.log                   # Fehlerprotokoll der Anwendung
+docker exec planbar php bin/backup.php /tmp/b.sqlite    # Sicherung von Hand
 ```
 
 Datenbank-Migrationen laufen beim ersten Seitenaufruf nach dem Deploy automatisch.
+
+**Umzug eines Servers von Version 1** (Container `terminbuchung`, Ordner `/root/terminbuchung`):
+
+1. In `deploy/hetzner.sh` `VPS_DIR="/root/planbar"` eintragen (früher `VPS_ZIEL`).
+2. `deploy/hetzner-deploy.sh migrate-v1`: sichert die Datenbank, stoppt den alten Container, kopiert das Volume `terminbuchung-daten` nach `planbar-data` und übersetzt die `.env` nach `/root/planbar/.env`.
+3. `deploy/hetzner-deploy.sh`: liefert PlanBar aus; die Datenbank wird beim Start migriert.
+4. Im nginx Proxy Manager das Ziel des Proxy Hosts von `terminbuchung` auf `planbar` (Port 80) ändern.
+
+Alter Ordner, Container und Volume bleiben unverändert. Zurück geht es mit `docker start terminbuchung` und dem alten Ziel im Proxy Manager.
 
 ## Entwicklung
 

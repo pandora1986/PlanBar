@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/** SQLite-Zugriff mit automatischer Migration. Datei: <daten_dir>/termine.sqlite */
+/** SQLite-Zugriff mit automatischer Migration. Datei: <data_dir>/planbar.sqlite (bis PlanBar 1: termine.sqlite) */
 final class Db
 {
     private static ?PDO $pdo = null;
@@ -11,7 +11,7 @@ final class Db
         if (self::$pdo !== null) {
             return self::$pdo;
         }
-        $dir = config()['daten_dir'];
+        $dir = config()['data_dir'];
         if (!is_dir($dir) && !mkdir($dir, 0770, true) && !is_dir($dir)) {
             throw new RuntimeException("Datenverzeichnis $dir lässt sich nicht anlegen.");
         }
@@ -19,90 +19,139 @@ final class Db
         if (!is_file($dir . '/.htaccess')) {
             @file_put_contents($dir . '/.htaccess', "Require all denied\n");
         }
-        $pdo = new PDO('sqlite:' . $dir . '/termine.sqlite', null, null, [
+        // Datenbank aus PlanBar 1 übernehmen
+        if (!is_file($dir . '/planbar.sqlite') && is_file($dir . '/termine.sqlite')) {
+            rename($dir . '/termine.sqlite', $dir . '/planbar.sqlite');
+        }
+        $pdo = new PDO('sqlite:' . $dir . '/planbar.sqlite', null, null, [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         ]);
         $pdo->exec('PRAGMA foreign_keys = ON');
         $pdo->exec('PRAGMA busy_timeout = 10000');
         self::$pdo = $pdo;
-        self::migrieren($pdo);
+        self::migrate($pdo);
         return $pdo;
     }
 
-    private static function migrieren(PDO $pdo): void
+    private static function migrate(PDO $pdo): void
     {
         $version = (int) $pdo->query('PRAGMA user_version')->fetchColumn();
-        if ($version < 1) {
-            $pdo->exec(<<<'SQL'
-                CREATE TABLE IF NOT EXISTS einstellungen (
-                    schluessel TEXT PRIMARY KEY,
-                    wert TEXT NOT NULL DEFAULT ''
-                );
-                CREATE TABLE IF NOT EXISTS aktionen (
-                    id INTEGER PRIMARY KEY,
-                    slug TEXT NOT NULL UNIQUE,
-                    titel TEXT NOT NULL,
-                    einleitung TEXT NOT NULL DEFAULT '',
-                    ort TEXT NOT NULL DEFAULT '',
-                    dauer INTEGER NOT NULL DEFAULT 30,
-                    raster INTEGER NOT NULL DEFAULT 30,
-                    puffer INTEGER NOT NULL DEFAULT 0,
-                    vorlauf INTEGER NOT NULL DEFAULT 12,
-                    plaetze INTEGER NOT NULL DEFAULT 1,
-                    storno_bis INTEGER NOT NULL DEFAULT 24,
-                    kalender_url TEXT NOT NULL DEFAULT '',
-                    konflikt_urls TEXT NOT NULL DEFAULT '',
-                    benachrichtigung TEXT NOT NULL DEFAULT '',
-                    bestaetigung TEXT NOT NULL DEFAULT '',
-                    aktiv INTEGER NOT NULL DEFAULT 1,
-                    erstellt INTEGER NOT NULL DEFAULT 0
-                );
-                CREATE TABLE IF NOT EXISTS zeitfenster (
-                    id INTEGER PRIMARY KEY,
-                    aktion_id INTEGER NOT NULL REFERENCES aktionen(id) ON DELETE CASCADE,
-                    datum_von TEXT NOT NULL,
-                    datum_bis TEXT NOT NULL,
-                    zeit_von TEXT NOT NULL,
-                    zeit_bis TEXT NOT NULL,
-                    wochentage TEXT NOT NULL DEFAULT '1234567'
-                );
-                CREATE TABLE IF NOT EXISTS felder (
-                    id INTEGER PRIMARY KEY,
-                    aktion_id INTEGER NOT NULL REFERENCES aktionen(id) ON DELETE CASCADE,
-                    sortierung INTEGER NOT NULL DEFAULT 0,
-                    schritt TEXT NOT NULL DEFAULT 'daten',
-                    typ TEXT NOT NULL DEFAULT 'text',
-                    bezeichnung TEXT NOT NULL,
-                    optionen TEXT NOT NULL DEFAULT '',
-                    pflicht INTEGER NOT NULL DEFAULT 0,
-                    hinweis TEXT NOT NULL DEFAULT ''
-                );
-                CREATE TABLE IF NOT EXISTS buchungen (
-                    id INTEGER PRIMARY KEY,
-                    aktion_id INTEGER NOT NULL REFERENCES aktionen(id),
-                    beginn INTEGER NOT NULL,
-                    ende INTEGER NOT NULL,
-                    name TEXT NOT NULL,
-                    email TEXT NOT NULL,
-                    angaben TEXT NOT NULL DEFAULT '[]',
-                    uid TEXT NOT NULL UNIQUE,
-                    token TEXT NOT NULL UNIQUE,
-                    status TEXT NOT NULL DEFAULT 'bestaetigt',
-                    kalender_status TEXT NOT NULL DEFAULT '',
-                    erstellt INTEGER NOT NULL,
-                    storniert INTEGER
-                );
-                CREATE INDEX IF NOT EXISTS buchungen_zeit ON buchungen (aktion_id, status, beginn);
-                CREATE TABLE IF NOT EXISTS drossel (
-                    art TEXT NOT NULL,
-                    ip TEXT NOT NULL,
-                    zeit INTEGER NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS drossel_idx ON drossel (art, ip, zeit);
-                PRAGMA user_version = 1;
-                SQL);
+        if ($version === 0) {
+            self::createSchema($pdo);
+            return;
         }
+        if ($version < 4) {
+            self::migrateLegacy($pdo, $version);
+        }
+        if ($version < 5) {
+            self::migrateToEnglish($pdo);
+        }
+    }
+
+    /** Neue Datenbank: Schema in der aktuellen Fassung (Version 5) und Beispiel-Vorlagen. */
+    private static function createSchema(PDO $pdo): void
+    {
+        $pdo->exec(<<<'SQL'
+            CREATE TABLE settings (
+                name TEXT PRIMARY KEY,
+                value TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY,
+                username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL DEFAULT '',
+                password_hash TEXT NOT NULL DEFAULT '',
+                must_change_password INTEGER NOT NULL DEFAULT 1,
+                active INTEGER NOT NULL DEFAULT 1,
+                caldav_user TEXT NOT NULL DEFAULT '',
+                caldav_password TEXT NOT NULL DEFAULT '',
+                created INTEGER NOT NULL DEFAULT 0,
+                last_login INTEGER
+            );
+            CREATE TABLE templates (
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                data TEXT NOT NULL DEFAULT '{}',
+                created INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE event_types (
+                id INTEGER PRIMARY KEY,
+                slug TEXT NOT NULL UNIQUE,
+                title TEXT NOT NULL,
+                intro TEXT NOT NULL DEFAULT '',
+                location TEXT NOT NULL DEFAULT '',
+                duration INTEGER NOT NULL DEFAULT 30,
+                interval INTEGER NOT NULL DEFAULT 30,
+                buffer INTEGER NOT NULL DEFAULT 0,
+                lead_time INTEGER NOT NULL DEFAULT 12,
+                seats INTEGER NOT NULL DEFAULT 1,
+                cancel_hours INTEGER NOT NULL DEFAULT 24,
+                calendar_url TEXT NOT NULL DEFAULT '',
+                conflict_urls TEXT NOT NULL DEFAULT '',
+                notification TEXT NOT NULL DEFAULT '',
+                confirmation TEXT NOT NULL DEFAULT '',
+                active INTEGER NOT NULL DEFAULT 1,
+                created INTEGER NOT NULL DEFAULT 0,
+                user_id INTEGER REFERENCES users(id),
+                template_id INTEGER REFERENCES templates(id) ON DELETE SET NULL
+            );
+            CREATE INDEX event_types_user ON event_types (user_id);
+            CREATE TABLE time_windows (
+                id INTEGER PRIMARY KEY,
+                event_type_id INTEGER NOT NULL REFERENCES event_types(id) ON DELETE CASCADE,
+                date_from TEXT NOT NULL,
+                date_to TEXT NOT NULL,
+                time_from TEXT NOT NULL,
+                time_to TEXT NOT NULL,
+                weekdays TEXT NOT NULL DEFAULT '1234567'
+            );
+            CREATE TABLE fields (
+                id INTEGER PRIMARY KEY,
+                event_type_id INTEGER NOT NULL REFERENCES event_types(id) ON DELETE CASCADE,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                step TEXT NOT NULL DEFAULT 'data',
+                type TEXT NOT NULL DEFAULT 'text',
+                label TEXT NOT NULL,
+                options TEXT NOT NULL DEFAULT '',
+                required INTEGER NOT NULL DEFAULT 0,
+                note TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE bookings (
+                id INTEGER PRIMARY KEY,
+                event_type_id INTEGER NOT NULL REFERENCES event_types(id),
+                start INTEGER NOT NULL,
+                end INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL,
+                answers TEXT NOT NULL DEFAULT '[]',
+                uid TEXT NOT NULL UNIQUE,
+                token TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL DEFAULT 'confirmed',
+                calendar_status TEXT NOT NULL DEFAULT '',
+                created INTEGER NOT NULL,
+                cancelled INTEGER
+            );
+            CREATE INDEX bookings_time ON bookings (event_type_id, status, start);
+            CREATE TABLE throttle (
+                kind TEXT NOT NULL,
+                ip TEXT NOT NULL,
+                time INTEGER NOT NULL
+            );
+            CREATE INDEX throttle_idx ON throttle (kind, ip, time);
+            SQL);
+        $st = $pdo->prepare('INSERT INTO templates (name, data, created) VALUES (?, ?, ?)');
+        foreach (Templates::bundled() as $v) {
+            $z = Templates::toRow($v);
+            $st->execute([$z['name'], $z['data'], time()]);
+        }
+        $pdo->exec('PRAGMA user_version = 5');
+    }
+
+    /** Alte Migrationen 1–4 (deutsches Schema), nur für Datenbanken aus Versionen vor PlanBar 2. */
+    private static function migrateLegacy(PDO $pdo, int $version): void
+    {
         if ($version < 2) {
             // Mitarbeiter-Konten; jede Aktion gehört einem Mitarbeiter
             $pdo->exec(<<<'SQL'
@@ -137,9 +186,9 @@ final class Db
                 SQL);
             if ((int) $pdo->query('SELECT COUNT(*) FROM vorlagen')->fetchColumn() === 0) {
                 $st = $pdo->prepare('INSERT INTO vorlagen (name, daten, erstellt) VALUES (?, ?, ?)');
-                foreach (Vorlagen::mitgeliefert() as $v) {
-                    $z = Vorlagen::zuZeile($v);
-                    $st->execute([$z['name'], $z['daten'], time()]);
+                foreach (Templates::bundled() as $v) {
+                    $z = Templates::toRow($v);
+                    $st->execute([$z['name'], $z['data'], time()]);
                 }
             }
             $pdo->exec('PRAGMA user_version = 3');
@@ -160,14 +209,101 @@ final class Db
         }
     }
 
-    public static function alle(string $sql, array $p = []): array
+    /**
+     * Version 5: deutsches Schema → englisches Schema. Benennt Tabellen, Spalten und Indizes um
+     * und übersetzt gespeicherte Werte (Status, Feldtypen, Einstellungen, Vorlagen).
+     */
+    private static function migrateToEnglish(PDO $pdo): void
+    {
+        $tabellen = [
+            'einstellungen' => ['settings', ['schluessel' => 'name', 'wert' => 'value']],
+            'nutzer' => ['users', ['benutzername' => 'username', 'passwort_hash' => 'password_hash', 'passwort_aendern' => 'must_change_password',
+                'aktiv' => 'active', 'caldav_benutzer' => 'caldav_user', 'caldav_passwort' => 'caldav_password', 'erstellt' => 'created',
+                'letzte_anmeldung' => 'last_login']],
+            'vorlagen' => ['templates', ['daten' => 'data', 'erstellt' => 'created']],
+            'aktionen' => ['event_types', ['titel' => 'title', 'einleitung' => 'intro', 'ort' => 'location', 'dauer' => 'duration',
+                'raster' => 'interval', 'puffer' => 'buffer', 'vorlauf' => 'lead_time', 'plaetze' => 'seats', 'storno_bis' => 'cancel_hours',
+                'kalender_url' => 'calendar_url', 'konflikt_urls' => 'conflict_urls', 'benachrichtigung' => 'notification',
+                'bestaetigung' => 'confirmation', 'aktiv' => 'active', 'erstellt' => 'created', 'nutzer_id' => 'user_id', 'vorlage_id' => 'template_id']],
+            'zeitfenster' => ['time_windows', ['aktion_id' => 'event_type_id', 'datum_von' => 'date_from', 'datum_bis' => 'date_to',
+                'zeit_von' => 'time_from', 'zeit_bis' => 'time_to', 'wochentage' => 'weekdays']],
+            'felder' => ['fields', ['aktion_id' => 'event_type_id', 'sortierung' => 'sort_order', 'schritt' => 'step', 'typ' => 'type',
+                'bezeichnung' => 'label', 'optionen' => 'options', 'pflicht' => 'required', 'hinweis' => 'note']],
+            'buchungen' => ['bookings', ['aktion_id' => 'event_type_id', 'beginn' => 'start', 'ende' => 'end', 'angaben' => 'answers',
+                'kalender_status' => 'calendar_status', 'erstellt' => 'created', 'storniert' => 'cancelled']],
+            'drossel' => ['throttle', ['art' => 'kind', 'zeit' => 'time']],
+        ];
+        $pdo->exec('BEGIN IMMEDIATE');
+        try {
+            foreach (['buchungen_zeit', 'drossel_idx', 'aktionen_nutzer'] as $index) {
+                $pdo->exec("DROP INDEX IF EXISTS $index");
+            }
+            foreach ($tabellen as $alt => [$neu, $spalten]) {
+                $pdo->exec("ALTER TABLE $alt RENAME TO $neu");
+                foreach ($spalten as $von => $nach) {
+                    $pdo->exec("ALTER TABLE $neu RENAME COLUMN $von TO $nach");
+                }
+            }
+            $pdo->exec(<<<'SQL'
+                CREATE INDEX IF NOT EXISTS event_types_user ON event_types (user_id);
+                CREATE INDEX IF NOT EXISTS bookings_time ON bookings (event_type_id, status, start);
+                CREATE INDEX IF NOT EXISTS throttle_idx ON throttle (kind, ip, time);
+                DELETE FROM throttle;
+                UPDATE bookings SET status = 'confirmed' WHERE status = 'bestaetigt';
+                UPDATE bookings SET status = 'cancelled' WHERE status = 'storniert';
+                UPDATE bookings SET calendar_status = 'off' WHERE calendar_status = 'aus';
+                UPDATE bookings SET calendar_status = 'removed' WHERE calendar_status = 'entfernt';
+                UPDATE bookings SET calendar_status = 'remove_error: ' || substr(calendar_status, 24) WHERE calendar_status LIKE 'fehler beim Entfernen: %';
+                UPDATE bookings SET calendar_status = 'error: ' || substr(calendar_status, 9) WHERE calendar_status LIKE 'fehler: %';
+                UPDATE fields SET step = 'questions' WHERE step = 'fragen';
+                UPDATE fields SET step = 'data' WHERE step = 'daten';
+                SQL);
+            $typen = ['zahl' => 'number', 'datum' => 'date', 'auswahl' => 'select', 'optionen' => 'options', 'mehrfach' => 'multiple', 'hinweis' => 'note'];
+            $st = $pdo->prepare('UPDATE fields SET type = ? WHERE type = ?');
+            foreach ($typen as $alt => $neu) {
+                $st->execute([$neu, $alt]);
+            }
+            $einstellungen = ['firma' => 'company', 'farbe' => 'color', 'kontakt_hinweis' => 'contact_note', 'fusszeile' => 'footer',
+                'impressum_url' => 'imprint_url', 'datenschutz_url' => 'privacy_url', 'uebersicht' => 'overview', 'einbetten_erlaubt' => 'embed_allowed'];
+            $st = $pdo->prepare('UPDATE settings SET name = ? WHERE name = ?');
+            foreach ($einstellungen as $alt => $neu) {
+                $st->execute([$neu, $alt]);
+            }
+            // Vorlagen: Schlüssel im JSON und die Werte des Kopfstils
+            $schluessel = ['beschreibung' => 'description', 'akzent' => 'accent', 'akzent2' => 'accent2', 'ueberschrift' => 'heading',
+                'grund' => 'background', 'flaeche' => 'surface', 'kopf_stil' => 'header_style', 'kopf_grund' => 'header_background',
+                'kopf_text' => 'header_text', 'schrift' => 'font', 'knopf_versal' => 'button_uppercase', 'zierleiste' => 'decor_bar', 'firma' => 'company'];
+            $st = $pdo->prepare('UPDATE templates SET data = ? WHERE id = ?');
+            foreach ($pdo->query('SELECT id, data FROM templates')->fetchAll() as $z) {
+                $daten = json_decode((string) $z['data'], true);
+                if (!is_array($daten)) {
+                    continue;
+                }
+                $neu = [];
+                foreach ($daten as $k => $w) {
+                    $neu[$schluessel[$k] ?? $k] = $w;
+                }
+                if (isset($neu['header_style'])) {
+                    $neu['header_style'] = ['schlicht' => 'plain', 'balken' => 'bar'][$neu['header_style']] ?? $neu['header_style'];
+                }
+                $st->execute([json_encode($neu, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $z['id']]);
+            }
+            $pdo->exec('PRAGMA user_version = 5');
+            $pdo->exec('COMMIT');
+        } catch (Throwable $e) {
+            $pdo->exec('ROLLBACK');
+            throw $e;
+        }
+    }
+
+    public static function all(string $sql, array $p = []): array
     {
         $st = self::pdo()->prepare($sql);
         $st->execute($p);
         return $st->fetchAll();
     }
 
-    public static function eine(string $sql, array $p = []): ?array
+    public static function one(string $sql, array $p = []): ?array
     {
         $st = self::pdo()->prepare($sql);
         $st->execute($p);
@@ -175,7 +311,7 @@ final class Db
         return $z === false ? null : $z;
     }
 
-    public static function wert(string $sql, array $p = []): mixed
+    public static function value(string $sql, array $p = []): mixed
     {
         $st = self::pdo()->prepare($sql);
         $st->execute($p);
@@ -183,25 +319,25 @@ final class Db
         return $w === false ? null : $w;
     }
 
-    public static function ausfuehren(string $sql, array $p = []): int
+    public static function execute(string $sql, array $p = []): int
     {
         $st = self::pdo()->prepare($sql);
         $st->execute($p);
         return $st->rowCount();
     }
 
-    public static function einfuegen(string $tabelle, array $daten): int
+    public static function insert(string $table, array $data): int
     {
-        $spalten = array_keys($daten);
-        $sql = 'INSERT INTO ' . $tabelle . ' (' . implode(', ', $spalten) . ') VALUES ('
-            . implode(', ', array_fill(0, count($spalten), '?')) . ')';
-        self::ausfuehren($sql, array_values($daten));
+        $columns = array_keys($data);
+        $sql = 'INSERT INTO ' . $table . ' (' . implode(', ', $columns) . ') VALUES ('
+            . implode(', ', array_fill(0, count($columns), '?')) . ')';
+        self::execute($sql, array_values($data));
         return (int) self::pdo()->lastInsertId();
     }
 
-    public static function aendern(string $tabelle, int $id, array $daten): void
+    public static function update(string $table, int $id, array $data): void
     {
-        $set = implode(', ', array_map(fn ($s) => "$s = ?", array_keys($daten)));
-        self::ausfuehren("UPDATE $tabelle SET $set WHERE id = ?", [...array_values($daten), $id]);
+        $set = implode(', ', array_map(fn ($s) => "$s = ?", array_keys($data)));
+        self::execute("UPDATE $table SET $set WHERE id = ?", [...array_values($data), $id]);
     }
 }

@@ -6,7 +6,7 @@
 VPS_SSH="root@server.example.de"
 
 # Verzeichnis auf dem VPS. Darin: app/ (Code), .env (Einstellungen), backups/
-VPS_ZIEL="/root/terminbuchung"
+VPS_DIR="/root/planbar"
 
 # Welcher Stand ausgeliefert wird. Ist das Git-Remote nicht erreichbar: "main" (lokaler Stand) eintragen
 DEPLOY_REF="origin/main"

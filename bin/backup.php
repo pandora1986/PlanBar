@@ -9,21 +9,21 @@ if (PHP_SAPI !== 'cli') {
 }
 require __DIR__ . '/../src/bootstrap.php';
 
-$ziel = $argv[1] ?? '';
-if ($ziel === '') {
+$target = $argv[1] ?? '';
+if ($target === '') {
     fwrite(STDERR, "Aufruf: php bin/backup.php <zieldatei>\n");
     exit(1);
 }
-$quelle = config()['daten_dir'] . '/termine.sqlite';
-if (!is_file($quelle)) {
-    fwrite(STDERR, "Noch keine Datenbank vorhanden: $quelle\n");
+$source = config()['data_dir'] . '/planbar.sqlite';
+if (!is_file($source)) {
+    fwrite(STDERR, "Noch keine Datenbank vorhanden: $source\n");
     exit(2);
 }
-if (file_exists($ziel)) {
-    unlink($ziel);
+if (file_exists($target)) {
+    unlink($target);
 }
-$pdo = new PDO('sqlite:' . $quelle, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$pdo = new PDO('sqlite:' . $source, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $pdo->exec('PRAGMA busy_timeout = 10000');
 $st = $pdo->prepare('VACUUM INTO ?');
-$st->execute([$ziel]);
-echo "Gesichert: $ziel (" . filesize($ziel) . " Bytes)\n";
+$st->execute([$target]);
+echo "Gesichert: $target (" . filesize($target) . " Bytes)\n";

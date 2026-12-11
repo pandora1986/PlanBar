@@ -1,47 +1,47 @@
 // Admin-Bereich: Zeilen hinzufügen, Optionsfeld je nach Typ ein-/ausblenden, Rückfragen vor dem Löschen.
 (function () {
   'use strict';
-  var zaehler = 1000;
+  var counter = 1000;
 
-  function optionenUmschalten(karte) {
-    var typ = karte.querySelector('[data-typ]');
-    var optionen = karte.querySelector('[data-optionen]');
-    if (!typ || !optionen) return;
-    optionen.hidden = ['auswahl', 'optionen', 'mehrfach'].indexOf(typ.value) === -1;
+  function toggleOptions(card) {
+    var type = card.querySelector('[data-typ]');
+    var options = card.querySelector('[data-optionen]');
+    if (!type || !options) return;
+    options.hidden = ['select', 'options', 'multiple'].indexOf(type.value) === -1;
   }
 
   document.addEventListener('click', function (ev) {
-    var knopf = ev.target.closest('[data-hinzufuegen]');
-    if (knopf) {
-      var art = knopf.getAttribute('data-hinzufuegen');
-      var vorlage = document.getElementById('vorlage-' + art);
-      var ziel = document.querySelector('[data-zeilen="' + art + '"]');
-      if (!vorlage || !ziel) return;
-      var html = vorlage.innerHTML.replace(/__I__/g, String(zaehler++));
-      ziel.insertAdjacentHTML('beforeend', html);
-      var neu = ziel.lastElementChild;
-      var erstes = neu && neu.querySelector('input:not([type=hidden]), select');
-      if (erstes) erstes.focus();
+    var button = ev.target.closest('[data-hinzufuegen]');
+    if (button) {
+      var kind = button.getAttribute('data-hinzufuegen');
+      var template = document.getElementById('vorlage-' + kind);
+      var target = document.querySelector('[data-zeilen="' + kind + '"]');
+      if (!template || !target) return;
+      var html = template.innerHTML.replace(/__I__/g, String(counter++));
+      target.insertAdjacentHTML('beforeend', html);
+      var added = target.lastElementChild;
+      var first = added && added.querySelector('input:not([type=hidden]), select');
+      if (first) first.focus();
       return;
     }
-    var gefahr = ev.target.closest('[data-bestaetigen]');
-    if (gefahr && !window.confirm(gefahr.getAttribute('data-bestaetigen'))) {
+    var danger = ev.target.closest('[data-bestaetigen]');
+    if (danger && !window.confirm(danger.getAttribute('data-bestaetigen'))) {
       ev.preventDefault();
     }
   });
 
   document.addEventListener('change', function (ev) {
     if (ev.target.matches('[data-typ]')) {
-      optionenUmschalten(ev.target.closest('[data-feld]'));
+      toggleOptions(ev.target.closest('[data-feld]'));
     }
     // „Datum bis“ mit „Datum von“ vorbelegen
-    if (ev.target.matches('input[name$="[datum_von]"]')) {
-      var bis = ev.target.closest('tr').querySelector('input[name$="[datum_bis]"]');
-      if (bis && (!bis.value || bis.value < ev.target.value)) bis.value = ev.target.value;
+    if (ev.target.matches('input[name$="[date_from]"]')) {
+      var to = ev.target.closest('tr').querySelector('input[name$="[date_to]"]');
+      if (to && (!to.value || to.value < ev.target.value)) to.value = ev.target.value;
     }
   });
 
   document.addEventListener('DOMContentLoaded', function () {
-    document.querySelectorAll('[data-feld]').forEach(optionenUmschalten);
+    document.querySelectorAll('[data-feld]').forEach(toggleOptions);
   });
 })();

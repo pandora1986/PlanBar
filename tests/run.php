@@ -3,68 +3,68 @@ declare(strict_types=1);
 
 // Unit-Tests ohne Abhängigkeiten (keine Datenbank, kein Netz). Aufruf: php tests/run.php
 
-$testConfig = tempnam(sys_get_temp_dir(), 'tb');
-file_put_contents($testConfig, "<?php return ['schluessel' => 'test-schluessel', 'daten_dir' => '/nonexistent'];");
-putenv('TB_CONFIG=' . $testConfig);
+$testConfig = tempnam(sys_get_temp_dir(), 'pb');
+file_put_contents($testConfig, "<?php return ['secret_key' => 'test-secret', 'data_dir' => '/nonexistent'];");
+putenv('PB_CONFIG=' . $testConfig);
 register_shutdown_function(fn () => @unlink($testConfig));
 require __DIR__ . '/../src/bootstrap.php';
 
-$fehler = 0;
-$anzahl = 0;
-function pruefe(string $name, mixed $ist, mixed $soll): void
+$errors = 0;
+$count = 0;
+function check(string $name, mixed $actual, mixed $expected): void
 {
-    global $fehler, $anzahl;
-    $anzahl++;
-    if ($ist !== $soll) {
-        $fehler++;
-        echo "✗ $name\n  erwartet: " . var_export($soll, true) . "\n  erhalten: " . var_export($ist, true) . "\n";
+    global $errors, $count;
+    $count++;
+    if ($actual !== $expected) {
+        $errors++;
+        echo "✗ $name\n  erwartet: " . var_export($expected, true) . "\n  erhalten: " . var_export($actual, true) . "\n";
     }
 }
 
 $tz = new DateTimeZone('Europe/Berlin');
 $ts = fn (string $s) => (new DateTimeImmutable($s, $tz))->getTimestamp();
-$aktion = ['dauer' => 45, 'raster' => 45, 'puffer' => 0, 'vorlauf' => 0, 'plaetze' => 1];
-$fenster = [['datum_von' => '2027-01-17', 'datum_bis' => '2027-01-19', 'zeit_von' => '08:00', 'zeit_bis' => '17:00', 'wochentage' => '1234567']];
-$frueh = $ts('2027-01-01 00:00');
+$eventType = ['duration' => 45, 'interval' => 45, 'buffer' => 0, 'lead_time' => 0, 'seats' => 1];
+$window = [['date_from' => '2027-01-17', 'date_to' => '2027-01-19', 'time_from' => '08:00', 'time_to' => '17:00', 'weekdays' => '1234567']];
+$early = $ts('2027-01-01 00:00');
 
 // --- Slots
-$s = Slots::berechnen($aktion, $fenster, [], [], $frueh, $tz);
-pruefe('3 Tage × 12 Termine à 45 Min. zwischen 8 und 17 Uhr', count($s), 36);
-pruefe('erster Termin 17.01. 08:00', array_key_first($s), $ts('2027-01-17 08:00'));
-pruefe('letzter Termin 19.01. 16:15', array_key_last($s), $ts('2027-01-19 16:15'));
-pruefe('Ende = Beginn + 45 Min.', $s[$ts('2027-01-17 08:00')]['ende'], $ts('2027-01-17 08:45'));
+$s = Slots::calculate($eventType, $window, [], [], $early, $tz);
+check('3 Tage × 12 Termine à 45 Min. zwischen 8 und 17 Uhr', count($s), 36);
+check('erster Termin 17.01. 08:00', array_key_first($s), $ts('2027-01-17 08:00'));
+check('letzter Termin 19.01. 16:15', array_key_last($s), $ts('2027-01-19 16:15'));
+check('Ende = Beginn + 45 Min.', $s[$ts('2027-01-17 08:00')]['end'], $ts('2027-01-17 08:45'));
 
-$nurWerktage = [array_replace($fenster[0], ['wochentage' => '12345'])];
-pruefe('17.01.2027 ist Sonntag → nur 18./19.', count(Slots::berechnen($aktion, $nurWerktage, [], [], $frueh, $tz)), 24);
+$onlyWeekdays = [array_replace($window[0], ['weekdays' => '12345'])];
+check('17.01.2027 ist Sonntag → nur 18./19.', count(Slots::calculate($eventType, $onlyWeekdays, [], [], $early, $tz)), 24);
 
-$belegt = [[$ts('2027-01-17 10:00'), $ts('2027-01-17 11:00')]];
-$s = Slots::berechnen($aktion, $fenster, $belegt, [], $frueh, $tz);
-pruefe('Kalendertermin 10–11 Uhr blockiert 09:30 und 10:15', count($s), 34);
-pruefe('11:00 bleibt frei (grenzt nur an)', isset($s[$ts('2027-01-17 11:00')]), true);
+$busy = [[$ts('2027-01-17 10:00'), $ts('2027-01-17 11:00')]];
+$s = Slots::calculate($eventType, $window, $busy, [], $early, $tz);
+check('Kalendertermin 10–11 Uhr blockiert 09:30 und 10:15', count($s), 34);
+check('11:00 bleibt frei (grenzt nur an)', isset($s[$ts('2027-01-17 11:00')]), true);
 
-$s = Slots::berechnen(array_replace($aktion, ['puffer' => 15]), $fenster, $belegt, [], $frueh, $tz);
-pruefe('mit 15 Min. Puffer fällt auch 11:00 weg', isset($s[$ts('2027-01-17 11:00')]), false);
-pruefe('mit Puffer bleibt 08:45 frei', isset($s[$ts('2027-01-17 08:45')]), true);
+$s = Slots::calculate(array_replace($eventType, ['buffer' => 15]), $window, $busy, [], $early, $tz);
+check('mit 15 Min. Puffer fällt auch 11:00 weg', isset($s[$ts('2027-01-17 11:00')]), false);
+check('mit Puffer bleibt 08:45 frei', isset($s[$ts('2027-01-17 08:45')]), true);
 
-$s = Slots::berechnen(array_replace($aktion, ['vorlauf' => 12]), $fenster, [], [], $ts('2027-01-17 07:00'), $tz);
-pruefe('12 Std. Vorlauf: erster freier Termin am Folgetag', array_key_first($s), $ts('2027-01-18 08:00'));
+$s = Slots::calculate(array_replace($eventType, ['lead_time' => 12]), $window, [], [], $ts('2027-01-17 07:00'), $tz);
+check('12 Std. Vorlauf: erster freier Termin am Folgetag', array_key_first($s), $ts('2027-01-18 08:00'));
 
-$gebucht = [[$ts('2027-01-17 08:00'), $ts('2027-01-17 08:45')]];
-$s = Slots::berechnen(array_replace($aktion, ['plaetze' => 2]), $fenster, [], $gebucht, $frueh, $tz);
-pruefe('2 Plätze, 1 gebucht → 1 frei', $s[$ts('2027-01-17 08:00')]['frei'], 1);
-$s = Slots::berechnen(array_replace($aktion, ['plaetze' => 2]), $fenster, [], [...$gebucht, ...$gebucht], $frueh, $tz);
-pruefe('2 Plätze, 2 gebucht → ausgebucht', isset($s[$ts('2027-01-17 08:00')]), false);
+$booked = [[$ts('2027-01-17 08:00'), $ts('2027-01-17 08:45')]];
+$s = Slots::calculate(array_replace($eventType, ['seats' => 2]), $window, [], $booked, $early, $tz);
+check('2 Plätze, 1 gebucht → 1 frei', $s[$ts('2027-01-17 08:00')]['free'], 1);
+$s = Slots::calculate(array_replace($eventType, ['seats' => 2]), $window, [], [...$booked, ...$booked], $early, $tz);
+check('2 Plätze, 2 gebucht → ausgebucht', isset($s[$ts('2027-01-17 08:00')]), false);
 
-$s = Slots::berechnen(array_replace($aktion, ['raster' => 30]), [array_replace($fenster[0], ['datum_bis' => '2027-01-17'])], [], [], $frueh, $tz);
-pruefe('Taktung 30 Min. bei 45 Min. Dauer', count($s), 17);
+$s = Slots::calculate(array_replace($eventType, ['interval' => 30]), [array_replace($window[0], ['date_to' => '2027-01-17'])], [], [], $early, $tz);
+check('Taktung 30 Min. bei 45 Min. Dauer', count($s), 17);
 
-$sommer = [['datum_von' => '2027-03-28', 'datum_bis' => '2027-03-28', 'zeit_von' => '08:00', 'zeit_bis' => '09:00', 'wochentage' => '1234567']];
-$s = Slots::berechnen(array_replace($aktion, ['dauer' => 60, 'raster' => 60]), $sommer, [], [], $frueh, $tz);
-pruefe('Zeitumstellung: 08:00 Sommerzeit = 06:00 UTC', gmdate('H:i', (int) array_key_first($s)), '06:00');
+$summer = [['date_from' => '2027-03-28', 'date_to' => '2027-03-28', 'time_from' => '08:00', 'time_to' => '09:00', 'weekdays' => '1234567']];
+$s = Slots::calculate(array_replace($eventType, ['duration' => 60, 'interval' => 60]), $summer, [], [], $early, $tz);
+check('Zeitumstellung: 08:00 Sommerzeit = 06:00 UTC', gmdate('H:i', (int) array_key_first($s)), '06:00');
 
-pruefe('Zeitraum für Kalenderabfrage', Slots::zeitraum($fenster, $tz), [$ts('2027-01-17 08:00'), $ts('2027-01-19 17:00')]);
-pruefe('Uhrzeit 8:05', Slots::uhrzeit('8:05'), [8, 5]);
-pruefe('Uhrzeit ungültig', Slots::uhrzeit('25:00'), null);
+check('Zeitraum für Kalenderabfrage', Slots::period($window, $tz), [$ts('2027-01-17 08:00'), $ts('2027-01-19 17:00')]);
+check('Uhrzeit 8:05', Slots::timeOfDay('8:05'), [8, 5]);
+check('Uhrzeit ungültig', Slots::timeOfDay('25:00'), null);
 
 // --- iCalendar lesen
 $ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
@@ -75,186 +75,257 @@ $ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
     . "BEGIN:VEVENT\r\nUID:d\r\nDTSTART;TZID=W. Europe Standard Time:20270119T090000\r\nDTEND;TZID=W. Europe Standard Time:20270119T093000\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\n"
     . "BEGIN:VEVENT\r\nUID:e-mit-sehr-langer-\r\n kennung\r\nDTSTART:20270120T080000\r\nEND:VEVENT\r\n"
     . "END:VCALENDAR\r\n";
-$t = Ical::termine($ics, $tz);
-pruefe('5 Termine gelesen', count($t), 5);
-pruefe('TZID in Anführungszeichen', $t[0]['beginn'], $ts('2027-01-17 10:00'));
-pruefe('Text entschlüsselt', $t[0]['titel'], 'Besprechung, intern');
-pruefe('UTC + DURATION', $t[1]['ende'] - $t[1]['beginn'], 5400);
-pruefe('TRANSPARENT erkannt', $t[1]['transparent'], true);
-pruefe('Ganztägig: Beginn lokal 00:00', $t[2]['beginn'], $ts('2027-01-18 00:00'));
-pruefe('Ganztägig: Ende Folgetag', $t[2]['ende'], $ts('2027-01-19 00:00'));
-pruefe('Windows-Zeitzone', $t[3]['beginn'], $ts('2027-01-19 09:00'));
-pruefe('CANCELLED erkannt', $t[3]['abgesagt'], true);
-pruefe('gefaltete Zeile', $t[4]['uid'], 'e-mit-sehr-langer-kennung');
-pruefe('Ohne Zeitzone = lokale Zeit', $t[4]['beginn'], $ts('2027-01-20 08:00'));
-pruefe('Dauer P1W', Ical::dauer('P1W'), 604800);
+$t = Ical::appointments($ics, $tz);
+check('5 Termine gelesen', count($t), 5);
+check('TZID in Anführungszeichen', $t[0]['start'], $ts('2027-01-17 10:00'));
+check('Text entschlüsselt', $t[0]['title'], 'Besprechung, intern');
+check('UTC + DURATION', $t[1]['end'] - $t[1]['start'], 5400);
+check('TRANSPARENT erkannt', $t[1]['transparent'], true);
+check('Ganztägig: Beginn lokal 00:00', $t[2]['start'], $ts('2027-01-18 00:00'));
+check('Ganztägig: Ende Folgetag', $t[2]['end'], $ts('2027-01-19 00:00'));
+check('Windows-Zeitzone', $t[3]['start'], $ts('2027-01-19 09:00'));
+check('CANCELLED erkannt', $t[3]['cancelled'], true);
+check('gefaltete Zeile', $t[4]['uid'], 'e-mit-sehr-langer-kennung');
+check('Ohne Zeitzone = lokale Zeit', $t[4]['start'], $ts('2027-01-20 08:00'));
+check('Dauer P1W', Ical::duration('P1W'), 604800);
 
 // --- iCalendar schreiben
-$aus = Ical::kalender(['uid' => 'tb-1-x@terminbuchung', 'beginn' => $ts('2027-01-17 08:00'), 'ende' => $ts('2027-01-17 08:45'),
-    'titel' => 'Mietergespräch: Müller, Hans', 'beschreibung' => str_repeat('Äöü ', 40) . "\nZeile 2; Ende", 'ort' => 'Rodauer Weg 29']);
-$zeilenOk = true;
-foreach (explode("\r\n", $aus) as $z) {
-    $zeilenOk = $zeilenOk && strlen($z) <= 75;
+$from = Ical::calendar(['uid' => 'tb-1-x@terminbuchung', 'start' => $ts('2027-01-17 08:00'), 'end' => $ts('2027-01-17 08:45'),
+    'title' => 'Mietergespräch: Müller, Hans', 'description' => str_repeat('Äöü ', 40) . "\nZeile 2; Ende", 'location' => 'Rodauer Weg 29']);
+$rowsOk = true;
+foreach (explode("\r\n", $from) as $z) {
+    $rowsOk = $rowsOk && strlen($z) <= 75;
 }
-pruefe('alle Zeilen ≤ 75 Oktette', $zeilenOk, true);
-pruefe('UTF-8 nicht zerteilt', mb_check_encoding(str_replace("\r\n ", '', $aus), 'UTF-8'), true);
-$zurueck = Ical::termine($aus, $tz)[0];
-pruefe('Rundreise Beginn', $zurueck['beginn'], $ts('2027-01-17 08:00'));
-pruefe('Rundreise Titel mit Komma', $zurueck['titel'], 'Mietergespräch: Müller, Hans');
-pruefe('Endet mit CRLF', str_ends_with($aus, "END:VCALENDAR\r\n"), true);
+check('alle Zeilen ≤ 75 Oktette', $rowsOk, true);
+check('UTF-8 nicht zerteilt', mb_check_encoding(str_replace("\r\n ", '', $from), 'UTF-8'), true);
+$back = Ical::appointments($from, $tz)[0];
+check('Rundreise Beginn', $back['start'], $ts('2027-01-17 08:00'));
+check('Rundreise Titel mit Komma', $back['title'], 'Mietergespräch: Müller, Hans');
+check('Endet mit CRLF', str_ends_with($from, "END:VCALENDAR\r\n"), true);
 
 // --- Felder
-$auswahl = ['id' => 1, 'typ' => 'auswahl', 'pflicht' => 1, 'optionen' => "Erstgespräch\nFolgetermin", 'bezeichnung' => 'Art', 'hinweis' => ''];
-pruefe('Pflichtfeld leer', Felder::pruefen($auswahl, ''), 'Bitte treffen Sie eine Auswahl.');
-pruefe('Auswahl gültig', Felder::pruefen($auswahl, 'Folgetermin'), null);
-pruefe('Auswahl ungültig', Felder::pruefen($auswahl, 'Hack'), 'Bitte eine der Möglichkeiten wählen.');
-$mehr = ['id' => 2, 'typ' => 'mehrfach', 'pflicht' => 0, 'optionen' => "A\nB", 'bezeichnung' => 'M', 'hinweis' => ''];
-pruefe('Mehrfach filtert Unbekanntes', Felder::wert($mehr, ['A', 'X', 'B']), ['A', 'B']);
-$mail = ['id' => 3, 'typ' => 'email', 'pflicht' => 0, 'optionen' => '', 'bezeichnung' => 'E', 'hinweis' => ''];
-pruefe('E-Mail optional leer ok', Felder::pruefen($mail, ''), null);
-pruefe('E-Mail ungültig', Felder::pruefen($mail, 'kein-at'), 'Bitte eine gültige E-Mail-Adresse angeben.');
-pruefe('Text wird gekürzt/normalisiert', Felder::wert(['typ' => 'text'], "  a \n  b "), 'a b');
-pruefe('HTML wird escaped', str_contains(Felder::html(['id' => 4, 'typ' => 'text', 'pflicht' => 0, 'optionen' => '', 'bezeichnung' => '<b>', 'hinweis' => ''], '"><script>', null), '<script>'), false);
-pruefe('Angaben ohne leere optionale Felder', Felder::angaben([$auswahl, $mail], [1 => 'Folgetermin', 3 => '']), [['Art', 'Folgetermin']]);
+$select = ['id' => 1, 'type' => 'select', 'required' => 1, 'options' => "Erstgespräch\nFolgetermin", 'label' => 'Art', 'note' => ''];
+check('Pflichtfeld leer', Fields::validate($select, ''), 'Bitte treffen Sie eine Auswahl.');
+check('Auswahl gültig', Fields::validate($select, 'Folgetermin'), null);
+check('Auswahl ungültig', Fields::validate($select, 'Hack'), 'Bitte eine der Möglichkeiten wählen.');
+$more = ['id' => 2, 'type' => 'multiple', 'required' => 0, 'options' => "A\nB", 'label' => 'M', 'note' => ''];
+check('Mehrfach filtert Unbekanntes', Fields::value($more, ['A', 'X', 'B']), ['A', 'B']);
+$mail = ['id' => 3, 'type' => 'email', 'required' => 0, 'options' => '', 'label' => 'E', 'note' => ''];
+check('E-Mail optional leer ok', Fields::validate($mail, ''), null);
+check('E-Mail ungültig', Fields::validate($mail, 'kein-at'), 'Bitte eine gültige E-Mail-Adresse angeben.');
+check('Text wird gekürzt/normalisiert', Fields::value(['type' => 'text'], "  a \n  b "), 'a b');
+check('HTML wird escaped', str_contains(Fields::html(['id' => 4, 'type' => 'text', 'required' => 0, 'options' => '', 'label' => '<b>', 'note' => ''], '"><script>', null), '<script>'), false);
+check('Angaben ohne leere optionale Felder', Fields::answers([$select, $mail], [1 => 'Folgetermin', 3 => '']), [['Art', 'Folgetermin']]);
 
 // --- Nutzer: Verschlüsselung und Passwörter
-$geheim = Nutzer::verschluesseln('app-passwort-ÄÖÜ-123');
-pruefe('Verschlüsselt mit Versionspräfix', str_starts_with($geheim, 'v1:'), true);
-pruefe('Klartext nicht enthalten', str_contains($geheim, 'app-passwort'), false);
-pruefe('Entschlüsseln liefert Original', Nutzer::entschluesseln($geheim), 'app-passwort-ÄÖÜ-123');
-pruefe('Zufälliger IV: zwei Verschlüsselungen verschieden', Nutzer::verschluesseln('x') !== Nutzer::verschluesseln('x'), true);
-$manipuliert = substr($geheim, 0, -2) . (substr($geheim, -2, 1) === 'A' ? 'B' : 'A') . substr($geheim, -1);
+$secret = User::encrypt('app-passwort-ÄÖÜ-123');
+check('Verschlüsselt mit Versionspräfix', str_starts_with($secret, 'v1:'), true);
+check('Klartext nicht enthalten', str_contains($secret, 'app-passwort'), false);
+check('Entschlüsseln liefert Original', User::decrypt($secret), 'app-passwort-ÄÖÜ-123');
+check('Zufälliger IV: zwei Verschlüsselungen verschieden', User::encrypt('x') !== User::encrypt('x'), true);
+$tampered = substr($secret, 0, -2) . (substr($secret, -2, 1) === 'A' ? 'B' : 'A') . substr($secret, -1);
 try {
-    Nutzer::entschluesseln($manipuliert);
-    $erkannt = false;
+    User::decrypt($tampered);
+    $detected = false;
 } catch (RuntimeException) {
-    $erkannt = true;
+    $detected = true;
 }
-pruefe('Manipulation wird erkannt (GCM)', $erkannt, true);
-pruefe('Leerer Wert bleibt leer', Nutzer::entschluesseln(''), '');
-pruefe('Passwort zu kurz', Nutzer::passwortFehler('kurz') !== null, true);
-pruefe('Passwort ok', Nutzer::passwortFehler('lang-genug-123'), null);
-pruefe('Zufallspasswort 14 Zeichen', strlen(Nutzer::zufallsPasswort()), 14);
+check('Manipulation wird erkannt (GCM)', $detected, true);
+check('Leerer Wert bleibt leer', User::decrypt(''), '');
+check('Passwort zu kurz', User::passwordErrors('short') !== null, true);
+check('Passwort ok', User::passwordErrors('lang-genug-123'), null);
+check('Zufallspasswort 14 Zeichen', strlen(User::randomPassword()), 14);
 
 // --- Design-Vorlagen
-[$v, $f] = Vorlagen::normalisieren(['name' => ' Test ', 'akzent' => '#ABCDEF', 'akzent2' => 'rot', 'radius' => '99', 'schrift' => 'comic', 'kopf_stil' => 'balken', 'zierleiste' => '1']);
-pruefe('Vorlage: keine Fehler', $f, []);
-pruefe('Vorlage: Name getrimmt', $v['name'], 'Test');
-pruefe('Vorlage: Farbe klein geschrieben', $v['akzent'], '#abcdef');
-pruefe('Vorlage: ungültige Farbe → Standard', $v['akzent2'], Vorlagen::STANDARD['akzent2']);
-pruefe('Vorlage: Rundung begrenzt', $v['radius'], 24);
-pruefe('Vorlage: unbekannte Schrift → system', $v['schrift'], 'system');
-[, $f] = Vorlagen::normalisieren(['name' => '', 'logo_url' => 'javascript:alert(1)']);
-pruefe('Vorlage: Name und Logo-Adresse werden bemängelt', count($f), 2);
-[$v] = Vorlagen::normalisieren(['name' => 'x', 'css' => '.a{color:red}</style><script>alert(1)</script>']);
-pruefe('Vorlage: eigenes CSS kann <style> nicht verlassen', str_contains(Vorlagen::css($v), '<'), false);
-$z = Vorlagen::zuZeile(Vorlagen::mitgeliefert()[0]);
-$zurueck = Vorlagen::ausZeile(['id' => 7, 'name' => $z['name'], 'daten' => $z['daten']]);
-pruefe('Vorlage: Speichern und Laden verlustfrei', array_diff_key($zurueck, ['id' => 1]), Vorlagen::mitgeliefert()[0]);
-$css = Vorlagen::css($zurueck);
-pruefe('Vorlage Modern: Königsblau', str_contains($css, '--akzent:#0601a5'), true);
-pruefe('Vorlage Modern: Montserrat eingebunden', str_contains($css, 'fonts/Montserrat-600.woff'), true);
-pruefe('Vorlage Modern: Balken und Zierleiste', str_contains($css, 'clip-path') && str_contains($css, 'h1::after'), true);
-foreach (Vorlagen::mitgeliefert() as $m) {
-    pruefe('Mitgelieferte Vorlage gültig: ' . $m['name'], Vorlagen::normalisieren($m), [$m, []]);
+[$v, $f] = Templates::normalize(['name' => ' Test ', 'accent' => '#ABCDEF', 'accent2' => 'red', 'radius' => '99', 'font' => 'comic', 'header_style' => 'bar', 'decor_bar' => '1']);
+check('Vorlage: keine Fehler', $f, []);
+check('Vorlage: Name getrimmt', $v['name'], 'Test');
+check('Vorlage: Farbe klein geschrieben', $v['accent'], '#abcdef');
+check('Vorlage: ungültige Farbe → Standard', $v['accent2'], Templates::DEFAULTS['accent2']);
+check('Vorlage: Rundung begrenzt', $v['radius'], 24);
+check('Vorlage: unbekannte Schrift → system', $v['font'], 'system');
+[, $f] = Templates::normalize(['name' => '', 'logo_url' => 'javascript:alert(1)']);
+check('Vorlage: Name und Logo-Adresse werden bemängelt', count($f), 2);
+[$v] = Templates::normalize(['name' => 'x', 'css' => '.a{color:red}</style><script>alert(1)</script>']);
+check('Vorlage: eigenes CSS kann <style> nicht verlassen', str_contains(Templates::css($v), '<'), false);
+$z = Templates::toRow(Templates::bundled()[0]);
+$back = Templates::fromRow(['id' => 7, 'name' => $z['name'], 'data' => $z['data']]);
+check('Vorlage: Speichern und Laden verlustfrei', array_diff_key($back, ['id' => 1]), Templates::bundled()[0]);
+$css = Templates::css($back);
+check('Vorlage Modern: Königsblau', str_contains($css, '--akzent:#0601a5'), true);
+check('Vorlage Modern: Montserrat eingebunden', str_contains($css, 'fonts/Montserrat-600.woff'), true);
+check('Vorlage Modern: Balken und Zierleiste', str_contains($css, 'clip-path') && str_contains($css, 'h1::after'), true);
+foreach (Templates::bundled() as $m) {
+    check('Mitgelieferte Vorlage gültig: ' . $m['name'], Templates::normalize($m), [$m, []]);
 }
-foreach (['Montserrat-500.woff', 'Montserrat-600.woff', 'OpenSans-400.woff', 'OpenSans-600.woff', 'HankenGrotesk.woff2'] as $schrift) {
-    pruefe("Schriftdatei $schrift vorhanden", is_file(__DIR__ . "/../public/assets/fonts/$schrift"), true);
+foreach (['Montserrat-500.woff', 'Montserrat-600.woff', 'OpenSans-400.woff', 'OpenSans-600.woff', 'HankenGrotesk.woff2'] as $font) {
+    check("Schriftdatei $font vorhanden", is_file(__DIR__ . "/../public/assets/fonts/$font"), true);
 }
-$sachlich = Vorlagen::css(Vorlagen::mitgeliefert()[1]);
-pruefe('Vorlage Sachlich: Navy-Blau und Hanken Grotesk', str_contains($sachlich, '--akzent:#1c3b8e') && str_contains($sachlich, 'fonts/HankenGrotesk.woff2'), true);
-pruefe('Vorlage Sachlich: fette Überschriften', str_contains($sachlich, 'h1,h2{font-weight:700}'), true);
+$sober = Templates::css(Templates::bundled()[1]);
+check('Vorlage Sachlich: Navy-Blau und Hanken Grotesk', str_contains($sober, '--akzent:#1c3b8e') && str_contains($sober, 'fonts/HankenGrotesk.woff2'), true);
+check('Vorlage Sachlich: fette Überschriften', str_contains($sober, 'h1,h2{font-weight:700}'), true);
 
 // --- Terminauswahl (Kalender + Uhrzeiten)
 $ts = fn (string $d) => (new DateTimeImmutable($d, tz()))->getTimestamp();
-$frei = [['beginn' => $ts('2026-12-07 08:00'), 'frei' => 1], ['beginn' => $ts('2026-12-07 13:45'), 'frei' => 2],
-    ['beginn' => $ts('2026-12-08 09:00'), 'frei' => 1], ['beginn' => $ts('2027-01-12 10:00'), 'frei' => 1]];
-$sichtbar = function (string $h, string $art): array {
-    preg_match_all('/data-' . $art . '="([^"]+)"(?! hidden)>/', $h, $m);
+$free = [['start' => $ts('2026-12-07 08:00'), 'free' => 1], ['start' => $ts('2026-12-07 13:45'), 'free' => 2],
+    ['start' => $ts('2026-12-08 09:00'), 'free' => 1], ['start' => $ts('2027-01-12 10:00'), 'free' => 1]];
+$visible = function (string $h, string $kind): array {
+    preg_match_all('/data-' . $kind . '="([^"]+)"(?! hidden)>/', $h, $m);
     return $m[1];
 };
-$h = terminwahl_html($frei);
-pruefe('Terminwahl: ein Monat sichtbar (erster freier Monat)', $sichtbar($h, 'monat'), ['2026-12']);
-pruefe('Terminwahl: Monate von Dezember bis Januar', substr_count($h, 'class="monat"'), 2);
-pruefe('Terminwahl: erster freier Tag gewählt', $sichtbar($h, 'tag'), ['2026-12-07']);
-pruefe('Terminwahl: freie Tage als Knöpfe', substr_count($h, 'name="tag"'), 3);
-pruefe('Terminwahl: Uhrzeiten aller Tage enthalten', substr_count($h, 'name="slot"'), 4);
-pruefe('Terminwahl: Dezember 2026 beginnt dienstags', str_contains($h, '<tbody><tr><td></td><td><span class="tag-leer">1</span>'), true);
-pruefe('Terminwahl: Monatsnavigation vor', str_contains($h, 'name="monat" value="2027-01" class="monat-nav vor"'), true);
-$h = terminwahl_html($frei, 0, '2026-12-08');
-pruefe('Terminwahl: Tag aus Formular', $sichtbar($h, 'tag'), ['2026-12-08']);
-$h = terminwahl_html($frei, 0, '', '2027-01');
-pruefe('Terminwahl: Monat aus Formular wählt dessen ersten freien Tag', [$sichtbar($h, 'monat'), $sichtbar($h, 'tag')], [['2027-01'], ['2027-01-12']]);
-$h = terminwahl_html($frei, $ts('2026-12-08 09:00'));
-pruefe('Terminwahl: Tag des gewählten Termins', $sichtbar($h, 'tag'), ['2026-12-08']);
-pruefe('Terminwahl: gewählter Termin markiert', substr_count($h, 'class="slot aktiv"'), 1);
-$h = terminwahl_html($frei, 0, '1999-01-01', 'quatsch');
-pruefe('Terminwahl: ungültige Eingaben → erster freier Tag', [$sichtbar($h, 'monat'), $sichtbar($h, 'tag')], [['2026-12'], ['2026-12-07']]);
-pruefe('Terminwahl: Plätze nur bei mehreren', [str_contains(terminwahl_html($frei, 0, '', '', true), '2 frei'), str_contains(terminwahl_html($frei), ' frei</small>')], [true, false]);
-pruefe('Terminwahl: ohne freie Termine leer', terminwahl_html([]), '');
+$h = slot_picker_html($free);
+check('Terminwahl: ein Monat sichtbar (erster freier Monat)', $visible($h, 'monat'), ['2026-12']);
+check('Terminwahl: Monate von Dezember bis Januar', substr_count($h, 'class="monat"'), 2);
+check('Terminwahl: erster freier Tag gewählt', $visible($h, 'tag'), ['2026-12-07']);
+check('Terminwahl: freie Tage als Knöpfe', substr_count($h, 'name="day"'), 3);
+check('Terminwahl: Uhrzeiten aller Tage enthalten', substr_count($h, 'name="slot"'), 4);
+check('Terminwahl: Dezember 2026 beginnt dienstags', str_contains($h, '<tbody><tr><td></td><td><span class="tag-leer">1</span>'), true);
+check('Terminwahl: Monatsnavigation vor', str_contains($h, 'name="month" value="2027-01" class="monat-nav vor"'), true);
+$h = slot_picker_html($free, 0, '2026-12-08');
+check('Terminwahl: Tag aus Formular', $visible($h, 'tag'), ['2026-12-08']);
+$h = slot_picker_html($free, 0, '', '2027-01');
+check('Terminwahl: Monat aus Formular wählt dessen ersten freien Tag', [$visible($h, 'monat'), $visible($h, 'tag')], [['2027-01'], ['2027-01-12']]);
+$h = slot_picker_html($free, $ts('2026-12-08 09:00'));
+check('Terminwahl: Tag des gewählten Termins', $visible($h, 'tag'), ['2026-12-08']);
+check('Terminwahl: gewählter Termin markiert', substr_count($h, 'class="slot aktiv"'), 1);
+$h = slot_picker_html($free, 0, '1999-01-01', 'garbage');
+check('Terminwahl: ungültige Eingaben → erster freier Tag', [$visible($h, 'monat'), $visible($h, 'tag')], [['2026-12'], ['2026-12-07']]);
+check('Terminwahl: Plätze nur bei mehreren', [str_contains(slot_picker_html($free, 0, '', '', true), '2 frei'), str_contains(slot_picker_html($free), ' frei</small>')], [true, false]);
+check('Terminwahl: ohne freie Termine leer', slot_picker_html([]), '');
 
 // --- Benachrichtigung an den Mitarbeiter
-pruefe('Benachrichtigung: Mitarbeiter immer dabei', Buchung::benachrichtigungAn(['benachrichtigung' => ''], 'anna@example.de'), ['anna@example.de']);
-pruefe('Benachrichtigung: weitere Empfänger, Doppelte nur einmal', Buchung::benachrichtigungAn(['benachrichtigung' => 'Anna@Example.de, buero@example.de; kaputt'], 'anna@example.de'), ['anna@example.de', 'buero@example.de']);
-pruefe('Benachrichtigung: ohne Mitarbeiter-Adresse nur das Feld', Buchung::benachrichtigungAn(['benachrichtigung' => 'buero@example.de'], ''), ['buero@example.de']);
+check('Benachrichtigung: Mitarbeiter immer dabei', Booking::notificationRecipients(['notification' => ''], 'anna@example.de'), ['anna@example.de']);
+check('Benachrichtigung: weitere Empfänger, Doppelte nur einmal', Booking::notificationRecipients(['notification' => 'Anna@Example.de, buero@example.de; kaputt'], 'anna@example.de'), ['anna@example.de', 'buero@example.de']);
+check('Benachrichtigung: ohne Mitarbeiter-Adresse nur das Feld', Booking::notificationRecipients(['notification' => 'buero@example.de'], ''), ['buero@example.de']);
 
 // --- Anmeldung per E-Mail-Adresse
-pruefe('Anmeldename = E-Mail klein und getrimmt', Nutzer::anmeldename('  Anna.Berger@Example.DE '), 'anna.berger@example.de');
+check('Anmeldename = E-Mail klein und getrimmt', User::loginName('  Anna.Berger@Example.DE '), 'anna.berger@example.de');
 
 // --- config.php im Docker-Image (Werte aus Umgebungsvariablen)
-$envAlt = getenv();
-foreach (['TB_ADMIN_PASSWORT_HASH' => '$2y$10$abc/def', 'TB_MAIL_TESTMODUS' => 'false', 'TB_SMTP_PORT' => '465',
-    'TB_EINBETTEN_ERLAUBT' => 'https://a.example, https://b.example', 'TB_BASIS_URL' => 'https://termine.example/'] as $k => $w) {
+$envOld = getenv();
+foreach (['PB_ADMIN_PASSWORD_HASH' => '$2y$10$abc/def', 'PB_MAIL_TEST_MODE' => 'false', 'PB_SMTP_PORT' => '465',
+    'PB_EMBED_ALLOWED' => 'https://a.example, https://b.example', 'PB_BASE_URL' => 'https://termine.example/'] as $k => $w) {
     putenv("$k=$w");
 }
-putenv('TB_SCHLUESSEL');
+putenv('PB_SECRET_KEY');
 $dc = require __DIR__ . '/../deploy/config.env.php';
-pruefe('Docker-Config: Hash mit $ unverändert', $dc['admin']['passwort_hash'], '$2y$10$abc/def');
-pruefe('Docker-Config: Testmodus aus', $dc['mail']['testmodus'], false);
-pruefe('Docker-Config: Port als Zahl', $dc['mail']['smtp_port'], 465);
-pruefe('Docker-Config: Einbetten als Liste', $dc['einbetten_erlaubt'], ['https://a.example', 'https://b.example']);
-pruefe('Docker-Config: basis_url ohne / am Ende', $dc['basis_url'], 'https://termine.example');
-pruefe('Docker-Config: fehlender Wert = Standard', [$dc['schluessel'], $dc['admin']['benutzer']], ['', 'admin']);
-putenv('TB_MAIL_TESTMODUS');
-pruefe('Docker-Config: Testmodus ohne Angabe an', (require __DIR__ . '/../deploy/config.env.php')['mail']['testmodus'], true);
-foreach (['TB_ADMIN_PASSWORT_HASH', 'TB_SMTP_PORT', 'TB_EINBETTEN_ERLAUBT', 'TB_BASIS_URL'] as $k) {
+check('Docker-Config: Hash mit $ unverändert', $dc['admin']['password_hash'], '$2y$10$abc/def');
+check('Docker-Config: Testmodus aus', $dc['mail']['test_mode'], false);
+check('Docker-Config: Port als Zahl', $dc['mail']['smtp_port'], 465);
+check('Docker-Config: Einbetten als Liste', $dc['embed_allowed'], ['https://a.example', 'https://b.example']);
+check('Docker-Config: base_url ohne / am Ende', $dc['base_url'], 'https://termine.example');
+check('Docker-Config: fehlender Wert = Standard', [$dc['secret_key'], $dc['admin']['user']], ['', 'admin']);
+putenv('PB_MAIL_TEST_MODE');
+check('Docker-Config: Testmodus ohne Angabe an', (require __DIR__ . '/../deploy/config.env.php')['mail']['test_mode'], true);
+foreach (['PB_ADMIN_PASSWORD_HASH', 'PB_SMTP_PORT', 'PB_EMBED_ALLOWED', 'PB_BASE_URL'] as $k) {
     putenv($k);
 }
 
 // --- Einbetten erlaubt (CSP frame-ancestors)
-pruefe('Einbetten: Pfad wird abgeschnitten, Host klein', einbetten_pruefen("https://Cloud.Example.de/apps/external/1\nhttps://cloud.example.de/"), [['https://cloud.example.de'], []]);
-pruefe('Einbetten: Port, Subdomain-Platzhalter, http', einbetten_pruefen('https://nc.example.de:8443, *.x https://*.example.org http://intern.example'),
+check('Einbetten: Pfad wird abgeschnitten, Host klein', parse_embed_origins("https://Cloud.Example.de/apps/external/1\nhttps://cloud.example.de/"), [['https://cloud.example.de'], []]);
+check('Einbetten: Port, Subdomain-Platzhalter, http', parse_embed_origins('https://nc.example.de:8443, *.x https://*.example.org http://intern.example'),
     [['https://nc.example.de:8443', 'https://*.example.org', 'http://intern.example'], ['*.x']]);
-pruefe('Einbetten: nichts Fremdes in den Header', einbetten_pruefen(["https://a.example;script-src *", "'unsafe-inline'", 'javascript:alert(1)', "https://a.example\r\nX-Kopf: 1"])[0], []);
-pruefe('Einbetten: leer bleibt leer', einbetten_pruefen(" \n ,"), [[], []]);
+check('Einbetten: nichts Fremdes in den Header', parse_embed_origins(["https://a.example;script-src *", "'unsafe-inline'", 'javascript:alert(1)', "https://a.example\r\nX-Kopf: 1"])[0], []);
+check('Einbetten: leer bleibt leer', parse_embed_origins(" \n ,"), [[], []]);
 
-// --- Migration v4: Anmeldename wird die E-Mail-Adresse (eigene Datenbank in einem Temp-Ordner)
+// --- Migration auf Version 5 (englisches Schema) aus einer Datenbank von PlanBar 1 (Version 3, deutsches Schema)
 if (!extension_loaded('pdo_sqlite')) {
     echo "(Migrationstest übersprungen: pdo_sqlite fehlt in diesem PHP)\n";
 } else {
-    $tmp = sys_get_temp_dir() . '/tb-mig-' . bin2hex(random_bytes(4));
+    $openDb = function (string $dir): array {
+        file_put_contents("$dir/config.php", '<?php return ' . var_export(['secret_key' => 'x', 'data_dir' => $dir], true) . ';');
+        $command = 'PB_CONFIG=' . escapeshellarg("$dir/config.php") . ' ' . escapeshellarg(PHP_BINARY) . ' -r '
+            . escapeshellarg('require ' . var_export(__DIR__ . '/../src/bootstrap.php', true) . '; Db::pdo();') . ' 2>&1';
+        $output = [];
+        exec($command, $output, $rc);
+        return [$rc, implode("\n", $output)];
+    };
+    $removeDir = function (string $dir): void {
+        array_map('unlink', glob("$dir/{,.}[!.]*", GLOB_BRACE));
+        rmdir($dir);
+    };
+
+    $tmp = sys_get_temp_dir() . '/pb-mig-' . bin2hex(random_bytes(4));
     mkdir($tmp);
-    $alt = new PDO("sqlite:$tmp/termine.sqlite");
-    $alt->exec("CREATE TABLE nutzer (id INTEGER PRIMARY KEY, benutzername TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, email TEXT NOT NULL DEFAULT '',
-        passwort_hash TEXT NOT NULL DEFAULT '', passwort_aendern INTEGER NOT NULL DEFAULT 1, aktiv INTEGER NOT NULL DEFAULT 1,
-        caldav_benutzer TEXT NOT NULL DEFAULT '', caldav_passwort TEXT NOT NULL DEFAULT '', erstellt INTEGER NOT NULL DEFAULT 0, letzte_anmeldung INTEGER);
+    $old = new PDO("sqlite:$tmp/termine.sqlite");
+    $old->exec(<<<'SQL'
+        CREATE TABLE einstellungen (schluessel TEXT PRIMARY KEY, wert TEXT NOT NULL DEFAULT '');
+        CREATE TABLE aktionen (id INTEGER PRIMARY KEY, slug TEXT NOT NULL UNIQUE, titel TEXT NOT NULL, einleitung TEXT NOT NULL DEFAULT '',
+            ort TEXT NOT NULL DEFAULT '', dauer INTEGER NOT NULL DEFAULT 30, raster INTEGER NOT NULL DEFAULT 30, puffer INTEGER NOT NULL DEFAULT 0,
+            vorlauf INTEGER NOT NULL DEFAULT 12, plaetze INTEGER NOT NULL DEFAULT 1, storno_bis INTEGER NOT NULL DEFAULT 24,
+            kalender_url TEXT NOT NULL DEFAULT '', konflikt_urls TEXT NOT NULL DEFAULT '', benachrichtigung TEXT NOT NULL DEFAULT '',
+            bestaetigung TEXT NOT NULL DEFAULT '', aktiv INTEGER NOT NULL DEFAULT 1, erstellt INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE zeitfenster (id INTEGER PRIMARY KEY, aktion_id INTEGER NOT NULL REFERENCES aktionen(id) ON DELETE CASCADE,
+            datum_von TEXT NOT NULL, datum_bis TEXT NOT NULL, zeit_von TEXT NOT NULL, zeit_bis TEXT NOT NULL, wochentage TEXT NOT NULL DEFAULT '1234567');
+        CREATE TABLE felder (id INTEGER PRIMARY KEY, aktion_id INTEGER NOT NULL REFERENCES aktionen(id) ON DELETE CASCADE,
+            sortierung INTEGER NOT NULL DEFAULT 0, schritt TEXT NOT NULL DEFAULT 'daten', typ TEXT NOT NULL DEFAULT 'text', bezeichnung TEXT NOT NULL,
+            optionen TEXT NOT NULL DEFAULT '', pflicht INTEGER NOT NULL DEFAULT 0, hinweis TEXT NOT NULL DEFAULT '');
+        CREATE TABLE buchungen (id INTEGER PRIMARY KEY, aktion_id INTEGER NOT NULL REFERENCES aktionen(id), beginn INTEGER NOT NULL,
+            ende INTEGER NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, angaben TEXT NOT NULL DEFAULT '[]', uid TEXT NOT NULL UNIQUE,
+            token TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'bestaetigt', kalender_status TEXT NOT NULL DEFAULT '',
+            erstellt INTEGER NOT NULL, storniert INTEGER);
+        CREATE INDEX buchungen_zeit ON buchungen (aktion_id, status, beginn);
+        CREATE TABLE drossel (art TEXT NOT NULL, ip TEXT NOT NULL, zeit INTEGER NOT NULL);
+        CREATE INDEX drossel_idx ON drossel (art, ip, zeit);
+        CREATE TABLE nutzer (id INTEGER PRIMARY KEY, benutzername TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, email TEXT NOT NULL DEFAULT '',
+            passwort_hash TEXT NOT NULL DEFAULT '', passwort_aendern INTEGER NOT NULL DEFAULT 1, aktiv INTEGER NOT NULL DEFAULT 1,
+            caldav_benutzer TEXT NOT NULL DEFAULT '', caldav_passwort TEXT NOT NULL DEFAULT '', erstellt INTEGER NOT NULL DEFAULT 0, letzte_anmeldung INTEGER);
+        ALTER TABLE aktionen ADD COLUMN nutzer_id INTEGER REFERENCES nutzer(id);
+        CREATE INDEX aktionen_nutzer ON aktionen (nutzer_id);
+        CREATE TABLE vorlagen (id INTEGER PRIMARY KEY, name TEXT NOT NULL, daten TEXT NOT NULL DEFAULT '{}', erstellt INTEGER NOT NULL DEFAULT 0);
+        ALTER TABLE aktionen ADD COLUMN vorlage_id INTEGER REFERENCES vorlagen(id) ON DELETE SET NULL;
         INSERT INTO nutzer (id, benutzername, name, email) VALUES (1, 'aberger', 'Anna', ' Anna@Example.de'), (2, 'ohne', 'Otto', ''),
             (3, 'doppelt', 'Dora', 'anna@example.de'), (4, 'bmeier', 'Bernd', 'bernd@example.de');
-        PRAGMA user_version = 3;");
-    $alt = null;
-    file_put_contents("$tmp/config.php", '<?php return ' . var_export(['schluessel' => 'x', 'daten_dir' => $tmp], true) . ';');
-    $befehl = 'TB_CONFIG=' . escapeshellarg("$tmp/config.php") . ' ' . escapeshellarg(PHP_BINARY) . ' -r '
-        . escapeshellarg('require ' . var_export(__DIR__ . '/../src/bootstrap.php', true) . '; Db::pdo();') . ' 2>&1';
-    exec($befehl, $ausgabe, $rc);
-    pruefe('Migration v4: läuft ohne Fehler', [$rc, implode("\n", $ausgabe)], [0, '']);
-    $neu = new PDO("sqlite:$tmp/termine.sqlite");
-    pruefe('Migration v4: Version', (int) $neu->query('PRAGMA user_version')->fetchColumn(), 4);
-    pruefe('Migration v4: Anmeldenamen (Doppelte und Konten ohne E-Mail behalten den alten)',
-        $neu->query('SELECT id, benutzername FROM nutzer ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR),
+        INSERT INTO vorlagen (id, name, daten) VALUES (1, 'Haus', '{"akzent":"#112233","kopf_stil":"balken","knopf_versal":1,"css":".karte{color:red}"}');
+        INSERT INTO aktionen (id, slug, titel, raster, storno_bis, nutzer_id, vorlage_id) VALUES (1, 'demo', 'Demo', 45, 12, 1, 1);
+        INSERT INTO zeitfenster (aktion_id, datum_von, datum_bis, zeit_von, zeit_bis) VALUES (1, '2027-01-04', '2027-01-08', '08:00', '17:00');
+        INSERT INTO felder (aktion_id, schritt, typ, bezeichnung, optionen) VALUES (1, 'fragen', 'auswahl', 'Anliegen', "A\nB"), (1, 'daten', 'hinweis', 'Info', '');
+        INSERT INTO buchungen (aktion_id, beginn, ende, name, email, uid, token, status, kalender_status, erstellt, storniert) VALUES
+            (1, 100, 200, 'K1', 'k1@example.invalid', 'tb-1-a@terminbuchung', 't1', 'bestaetigt', 'fehler: HTTP 403', 1, NULL),
+            (1, 300, 400, 'K2', 'k2@example.invalid', 'tb-1-b@terminbuchung', 't2', 'storniert', 'fehler beim Entfernen: HTTP 404', 1, 5),
+            (1, 500, 600, 'K3', 'k3@example.invalid', 'tb-1-c@terminbuchung', 't3', 'bestaetigt', 'aus', 1, NULL);
+        INSERT INTO einstellungen (schluessel, wert) VALUES ('firma', 'Beispiel GmbH'), ('einbetten_erlaubt', 'https://cloud.example');
+        INSERT INTO drossel (art, ip, zeit) VALUES ('login', '127.0.0.1', 1);
+        PRAGMA user_version = 3;
+        SQL);
+    $old = null;
+    check('Migration: läuft ohne Fehler', $openDb($tmp), [0, '']);
+    check('Migration: Datei heißt planbar.sqlite', [is_file("$tmp/planbar.sqlite"), is_file("$tmp/termine.sqlite")], [true, false]);
+    $new = new PDO("sqlite:$tmp/planbar.sqlite");
+    $col = fn (string $sql) => $new->query($sql)->fetchAll(PDO::FETCH_COLUMN);
+    check('Migration: Version', (int) $new->query('PRAGMA user_version')->fetchColumn(), 5);
+    check('Migration: Tabellen', $col("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"),
+        ['bookings', 'event_types', 'fields', 'settings', 'templates', 'throttle', 'time_windows', 'users']);
+    check('Migration v4: Anmeldenamen (Doppelte und Konten ohne E-Mail behalten den alten)',
+        $new->query('SELECT id, username FROM users ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR),
         [1 => 'anna@example.de', 2 => 'ohne', 3 => 'doppelt', 4 => 'bernd@example.de']);
-    $neu = null;
-    array_map('unlink', glob("$tmp/{,.}[!.]*", GLOB_BRACE));
-    rmdir($tmp);
+    check('Migration: Aktion', $new->query('SELECT slug, interval, cancel_hours, user_id, template_id FROM event_types')->fetch(PDO::FETCH_ASSOC),
+        ['slug' => 'demo', 'interval' => 45, 'cancel_hours' => 12, 'user_id' => 1, 'template_id' => 1]);
+    check('Migration: Felder (Typ und Schritt übersetzt)', $col("SELECT step || '/' || type FROM fields ORDER BY id"), ['questions/select', 'data/note']);
+    check('Migration: Status der Buchungen', $col('SELECT status FROM bookings ORDER BY id'), ['confirmed', 'cancelled', 'confirmed']);
+    check('Migration: Kalenderstatus', $col('SELECT calendar_status FROM bookings ORDER BY id'), ['error: HTTP 403', 'remove_error: HTTP 404', 'off']);
+    check('Migration: Zeitstempel der Absage', $col('SELECT cancelled FROM bookings WHERE id = 2'), [5]);
+    check('Migration: Einstellungen', $new->query('SELECT name, value FROM settings ORDER BY name')->fetchAll(PDO::FETCH_KEY_PAIR),
+        ['company' => 'Beispiel GmbH', 'embed_allowed' => 'https://cloud.example']);
+    check('Migration: Vorlage (Schlüssel und Kopfstil übersetzt, eigenes CSS unverändert)',
+        json_decode((string) $new->query('SELECT data FROM templates')->fetchColumn(), true),
+        ['accent' => '#112233', 'header_style' => 'bar', 'button_uppercase' => 1, 'css' => '.karte{color:red}']);
+    check('Migration: Drosselung geleert', (int) $new->query('SELECT COUNT(*) FROM throttle')->fetchColumn(), 0);
+    check('Migration: Indizes', $col("SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%' ORDER BY name"),
+        ['bookings_time', 'event_types_user', 'throttle_idx']);
+    $new = null;
+    check('Migration: zweiter Start ändert nichts', $openDb($tmp), [0, '']);
+    $removeDir($tmp);
+
+    // Neue Installation: Schema Version 5 und die beiden Beispiel-Vorlagen
+    $tmp = sys_get_temp_dir() . '/pb-neu-' . bin2hex(random_bytes(4));
+    mkdir($tmp);
+    check('Neue Datenbank: läuft ohne Fehler', $openDb($tmp), [0, '']);
+    $new = new PDO("sqlite:$tmp/planbar.sqlite");
+    check('Neue Datenbank: Version und Vorlagen', [(int) $new->query('PRAGMA user_version')->fetchColumn(),
+        (int) $new->query('SELECT COUNT(*) FROM templates')->fetchColumn()], [5, 2]);
+    $new = null;
+    $removeDir($tmp);
 }
 
 // --- Doppelbuchung: Buchungen anderer Aktionen derselben Person sperren die Zeit
@@ -262,51 +333,51 @@ if (!extension_loaded('pdo_sqlite')) {
     echo "(Test zur Doppelbuchung übersprungen: pdo_sqlite fehlt in diesem PHP)\n";
 } else {
     // Ergebnis: Zahl der freien Termine der zweiten Aktion (36 ohne Sperre) bei einer Buchung in der ersten
-    $freieTermine = function (array $einstellungen, int $zweiterBesitzer = 1): string {
-        $tmp = sys_get_temp_dir() . '/tb-slots-' . bin2hex(random_bytes(4));
+    $freeSlots = function (array $settings, int $secondOwner = 1): string {
+        $tmp = sys_get_temp_dir() . '/pb-slots-' . bin2hex(random_bytes(4));
         mkdir($tmp);
-        $einstellungen += ['schluessel' => 'x', 'daten_dir' => $tmp];
-        file_put_contents("$tmp/config.php", '<?php return ' . var_export($einstellungen, true) . ';');
+        $settings += ['secret_key' => 'x', 'data_dir' => $tmp];
+        file_put_contents("$tmp/config.php", '<?php return ' . var_export($settings, true) . ';');
         file_put_contents("$tmp/run.php", '<?php
             require ' . var_export(__DIR__ . '/../src/bootstrap.php', true) . ';
             foreach ([1, 2] as $n) {
                 Db::einfuegen("nutzer", ["id" => $n, "benutzername" => "u$n@example.invalid", "name" => "U$n", "erstellt" => 0]);
             }
-            foreach ([1 => 1, 2 => ' . $zweiterBesitzer . '] as $id => $besitzer) {
-                Db::einfuegen("aktionen", ["id" => $id, "slug" => "a$id", "titel" => "A$id", "dauer" => 45, "raster" => 45, "vorlauf" => 0, "nutzer_id" => $besitzer]);
-                Db::einfuegen("zeitfenster", ["aktion_id" => $id, "datum_von" => "2099-01-05", "datum_bis" => "2099-01-07", "zeit_von" => "08:00", "zeit_bis" => "17:00", "wochentage" => "1234567"]);
+            foreach ([1 => 1, 2 => ' . $secondOwner . '] as $id => $besitzer) {
+                Db::einfuegen("aktionen", ["id" => $id, "slug" => "a$id", "titel" => "A$id", "dauer" => 45, "raster" => 45, "vorlauf" => 0, "user_id" => $besitzer]);
+                Db::einfuegen("zeitfenster", ["event_type_id" => $id, "date_from" => "2099-01-05", "date_to" => "2099-01-07", "time_from" => "08:00", "time_to" => "17:00", "wochentage" => "1234567"]);
             }
             $beginn = (new DateTimeImmutable("2099-01-05 08:00", tz()))->getTimestamp();
-            Db::einfuegen("buchungen", ["aktion_id" => 1, "beginn" => $beginn, "ende" => $beginn + 2700, "name" => "N", "email" => "n@example.invalid", "uid" => "u1", "token" => "t1", "erstellt" => 0]);
+            Db::einfuegen("buchungen", ["event_type_id" => 1, "beginn" => $beginn, "ende" => $beginn + 2700, "name" => "N", "email" => "n@example.invalid", "uid" => "u1", "token" => "t1", "erstellt" => 0]);
             echo count(Buchung::freieTermine(Buchung::aktion(2)));
         ');
-        $vorher = getenv('TB_CONFIG');
-        putenv("TB_CONFIG=$tmp/config.php");
-        $ausgabe = [];
-        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$tmp/run.php") . ' 2>&1', $ausgabe);
-        putenv("TB_CONFIG=$vorher");
+        $previous = getenv('PB_CONFIG');
+        putenv("PB_CONFIG=$tmp/config.php");
+        $output = [];
+        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg("$tmp/run.php") . ' 2>&1', $output);
+        putenv("PB_CONFIG=$previous");
         array_map('unlink', glob("$tmp/{,.}[!.]*", GLOB_BRACE));
         rmdir($tmp);
-        return implode("\n", $ausgabe);
+        return implode("\n", $output);
     };
-    pruefe('Doppelbuchung: andere Aktion derselben Person ist gesperrt', $freieTermine([]), '35');
-    pruefe('Doppelbuchung: Aktion einer anderen Person bleibt frei', $freieTermine([], 2), '36');
-    pruefe('Doppelbuchung: Sperre lässt sich abschalten', $freieTermine(['andere_aktionen_sperren' => false]), '36');
+    check('Doppelbuchung: andere Aktion derselben Person ist gesperrt', $freeSlots([]), '35');
+    check('Doppelbuchung: Aktion einer anderen Person bleibt frei', $freeSlots([], 2), '36');
+    check('Doppelbuchung: Sperre lässt sich abschalten', $freeSlots(['block_other_event_types' => false]), '36');
 }
 
 // --- Host-Header: ohne feste Adresse nur vertraute Hosts
-$vorgabe = config()['vertraute_hosts'];
-pruefe('Host: localhost mit und ohne Port', [host_vertraut('localhost', $vorgabe), host_vertraut('LOCALHOST:8080', $vorgabe), host_vertraut('127.0.0.1', $vorgabe), host_vertraut('[::1]:8080', $vorgabe)], [true, true, true, true]);
-pruefe('Host: fremde und leere Werte', [host_vertraut('boese.example', $vorgabe), host_vertraut('localhost.boese.example', $vorgabe), host_vertraut('localhost@boese.example', $vorgabe), host_vertraut('', $vorgabe)], [false, false, false, false]);
-pruefe('Host: eigene Liste ersetzt die Vorgabe', [host_vertraut('Intern.Example:8096', ['intern.example']), host_vertraut('localhost', ['intern.example'])], [true, false]);
-pruefe('Host: ungültige Einträge werden erkannt', ungueltige_vertraute_hosts(['intern.example', '[::1]', 'https://a.example', 'a.example/pfad', 'a b', 'a.example:80']), ['https://a.example', 'a.example/pfad', 'a b', 'a.example:80']);
-putenv('TB_VERTRAUTE_HOSTS=intern.example, 192.168.1.5');
-putenv('TB_ANDERE_AKTIONEN_SPERREN=false');
-$ausUmgebung = require __DIR__ . '/../deploy/config.env.php';
-putenv('TB_VERTRAUTE_HOSTS');
-putenv('TB_ANDERE_AKTIONEN_SPERREN');
-pruefe('Docker: Umgebungsvariablen kommen an', [$ausUmgebung['vertraute_hosts'], $ausUmgebung['andere_aktionen_sperren']], [['intern.example', '192.168.1.5'], false]);
-pruefe('Docker: ohne TB_VERTRAUTE_HOSTS gilt die Vorgabe', array_key_exists('vertraute_hosts', require __DIR__ . '/../deploy/config.env.php'), false);
+$preset = config()['trusted_hosts'];
+check('Host: localhost mit und ohne Port', [is_trusted_host('localhost', $preset), is_trusted_host('LOCALHOST:8080', $preset), is_trusted_host('127.0.0.1', $preset), is_trusted_host('[::1]:8080', $preset)], [true, true, true, true]);
+check('Host: fremde und leere Werte', [is_trusted_host('boese.example', $preset), is_trusted_host('localhost.boese.example', $preset), is_trusted_host('localhost@boese.example', $preset), is_trusted_host('', $preset)], [false, false, false, false]);
+check('Host: eigene Liste ersetzt die Vorgabe', [is_trusted_host('Intern.Example:8096', ['intern.example']), is_trusted_host('localhost', ['intern.example'])], [true, false]);
+check('Host: ungültige Einträge werden erkannt', invalid_trusted_hosts(['intern.example', '[::1]', 'https://a.example', 'a.example/pfad', 'a b', 'a.example:80']), ['https://a.example', 'a.example/pfad', 'a b', 'a.example:80']);
+putenv('PB_TRUSTED_HOSTS=intern.example, 192.168.1.5');
+putenv('PB_BLOCK_OTHER_EVENT_TYPES=false');
+$fromEnv = require __DIR__ . '/../deploy/config.env.php';
+putenv('PB_TRUSTED_HOSTS');
+putenv('PB_BLOCK_OTHER_EVENT_TYPES');
+check('Docker: Umgebungsvariablen kommen an', [$fromEnv['trusted_hosts'], $fromEnv['block_other_event_types']], [['intern.example', '192.168.1.5'], false]);
+check('Docker: ohne PB_TRUSTED_HOSTS gilt die Vorgabe', array_key_exists('trusted_hosts', require __DIR__ . '/../deploy/config.env.php'), false);
 
-echo ($fehler === 0 ? "✓ alle $anzahl Prüfungen bestanden\n" : "$fehler von $anzahl Prüfungen fehlgeschlagen\n");
-exit($fehler === 0 ? 0 : 1);
+echo ($errors === 0 ? "✓ alle $count Prüfungen bestanden\n" : "$errors von $count Prüfungen fehlgeschlagen\n");
+exit($errors === 0 ? 0 : 1);

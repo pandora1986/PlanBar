@@ -1,24 +1,24 @@
 # Betrieb auf einem VPS hinter einem Reverse Proxy (z. B. nginx Proxy Manager), kein offener Host-Port.
 # Für einen einfachen Start mit offenem Port: docker-compose.yml in der Repo-Wurzel.
 # Aufruf auf dem Server (das macht deploy/hetzner-deploy.sh):
-#   docker compose -p terminbuchung --project-directory <ZIEL> -f <ZIEL>/app/deploy/docker-compose.yml up -d --build
-# Relative Pfade beziehen sich auf <ZIEL>: dort liegen app/ (Code, wird bei jedem Deploy ersetzt) und .env (Einstellungen).
+#   docker compose -p planbar --project-directory <VPS_DIR> -f <VPS_DIR>/app/deploy/docker-compose.yml up -d --build
+# Relative Pfade beziehen sich auf <VPS_DIR>: dort liegen app/ (Code, wird bei jedem Deploy ersetzt) und .env (Einstellungen).
 services:
   app:
     build:
       context: ./app
       dockerfile: deploy/Dockerfile
-    image: terminbuchung:latest
-    container_name: terminbuchung
+    image: planbar:latest
+    container_name: planbar
     restart: unless-stopped
-    # Alle Einstellungen der Anwendung (TB_…), Vorlage: deploy/env.example
+    # Alle Einstellungen der Anwendung (PB_…), Vorlage: deploy/env.example
     env_file:
       - path: ./.env
         required: true
     environment:
-      TZ: ${TB_ZEITZONE:-Europe/Berlin}
+      TZ: ${PB_TIMEZONE:-Europe/Berlin}
     volumes:
-      - daten:/var/www/app/var
+      - data:/var/www/app/var
     networks:
       - proxy
     logging:
@@ -28,11 +28,11 @@ services:
         max-file: "3"
 
 volumes:
-  daten:
-    name: terminbuchung-daten
+  data:
+    name: planbar-data
 
 networks:
   proxy:
-    # Netz, in dem der Reverse Proxy hängt. Name ggf. in <ZIEL>/.env als PROXY_NETZ=… setzen.
-    name: ${PROXY_NETZ:-proxy}
+    # Netz, in dem der Reverse Proxy hängt. Name ggf. in <VPS_DIR>/.env als PROXY_NETWORK=… setzen.
+    name: ${PROXY_NETWORK:-proxy}
     external: true

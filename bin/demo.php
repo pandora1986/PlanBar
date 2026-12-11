@@ -10,61 +10,61 @@ if (PHP_SAPI !== 'cli') {
 require __DIR__ . '/../src/bootstrap.php';
 
 // Demo-Mitarbeiter (ohne Passwort – in der Nutzerverwaltung „Passwort zurücksetzen“, um sich anzumelden)
-$nutzer = Nutzer::nachBenutzername('demo@example.invalid') ?? Nutzer::nachBenutzername('demo');
-$nutzerId = $nutzer ? (int) $nutzer['id'] : Db::einfuegen('nutzer', [
-    'benutzername' => 'demo@example.invalid', 'name' => 'Demo Mitarbeiter', 'email' => 'demo@example.invalid',
-    'passwort_hash' => '', 'passwort_aendern' => 1, 'aktiv' => 1, 'erstellt' => time(),
+$user = User::byUsername('demo@example.invalid') ?? User::byUsername('demo');
+$userId = $user ? (int) $user['id'] : Db::insert('users', [
+    'username' => 'demo@example.invalid', 'name' => 'Demo Mitarbeiter', 'email' => 'demo@example.invalid',
+    'password_hash' => '', 'must_change_password' => 1, 'active' => 1, 'created' => time(),
 ]);
 
-if (Db::wert('SELECT 1 FROM aktionen WHERE slug = ?', ['demo'])) {
-    Db::ausfuehren("UPDATE aktionen SET nutzer_id = ? WHERE slug = 'demo' AND nutzer_id IS NULL", [$nutzerId]);
+if (Db::value('SELECT 1 FROM event_types WHERE slug = ?', ['demo'])) {
+    Db::execute("UPDATE event_types SET user_id = ? WHERE slug = 'demo' AND user_id IS NULL", [$userId]);
     echo "Aktion „demo“ existiert bereits.\n";
     exit;
 }
 
-$tag = (new DateTimeImmutable('today', tz()))->modify('+2 days');
-$tage = [];
-while (count($tage) < 3) {
-    if ((int) $tag->format('N') <= 5) {
-        $tage[] = $tag->format('Y-m-d');
+$day = (new DateTimeImmutable('today', tz()))->modify('+2 days');
+$days = [];
+while (count($days) < 3) {
+    if ((int) $day->format('N') <= 5) {
+        $days[] = $day->format('Y-m-d');
     }
-    $tag = $tag->modify('+1 day');
+    $day = $day->modify('+1 day');
 }
 
 Db::pdo()->beginTransaction();
-$id = Db::einfuegen('aktionen', [
+$id = Db::insert('event_types', [
     'slug' => 'demo',
-    'nutzer_id' => $nutzerId,
-    'titel' => 'Mietergespräch und Bestandsaufnahme',
-    'einleitung' => "In der Wohnanlage Musterweg 1 führen wir Mietergespräche und eine Bestandsaufnahme der Wohnungen durch. "
+    'user_id' => $userId,
+    'title' => 'Mietergespräch und Bestandsaufnahme',
+    'intro' => "In der Wohnanlage Musterweg 1 führen wir Mietergespräche und eine Bestandsaufnahme der Wohnungen durch. "
         . "Das Gespräch dauert etwa 30 bis 45 Minuten und findet in Ihrer Wohnung statt.\n\nBitte wählen Sie einen passenden Termin.",
-    'ort' => 'In Ihrer Wohnung, Musterweg 1, 12345 Musterstadt',
-    'dauer' => 45,
-    'raster' => 45,
-    'puffer' => 0,
-    'vorlauf' => 12,
-    'plaetze' => 1,
-    'storno_bis' => 24,
-    'kalender_url' => $argv[1] ?? '',
-    'benachrichtigung' => 'verwaltung@example.invalid',
-    'bestaetigung' => 'Bitte halten Sie Ihren Mietvertrag bereit.',
-    'aktiv' => 1,
-    'erstellt' => time(),
+    'location' => 'In Ihrer Wohnung, Musterweg 1, 12345 Musterstadt',
+    'duration' => 45,
+    'interval' => 45,
+    'buffer' => 0,
+    'lead_time' => 12,
+    'seats' => 1,
+    'cancel_hours' => 24,
+    'calendar_url' => $argv[1] ?? '',
+    'notification' => 'verwaltung@example.invalid',
+    'confirmation' => 'Bitte halten Sie Ihren Mietvertrag bereit.',
+    'active' => 1,
+    'created' => time(),
 ]);
-Db::einfuegen('zeitfenster', ['aktion_id' => $id, 'datum_von' => $tage[0], 'datum_bis' => $tage[2], 'zeit_von' => '08:00', 'zeit_bis' => '17:00', 'wochentage' => '12345']);
-$felder = [
-    ['fragen', 'optionen', 'Worum geht es bei Ihrem Termin?', "Mietergespräch und Bestandsaufnahme der Wohnung\nFolgetermin / Zweitgespräch", 1, ''],
-    ['daten', 'text', 'Wohnungsnummer bzw. Lage', '', 1, 'z. B. „3. OG links“ oder „Whg. 12“'],
-    ['daten', 'tel', 'Telefonnummer', '', 1, 'Für Rückfragen zum Termin.'],
-    ['daten', 'textarea', 'Anmerkungen', '', 0, ''],
+Db::insert('time_windows', ['event_type_id' => $id, 'date_from' => $days[0], 'date_to' => $days[2], 'time_from' => '08:00', 'time_to' => '17:00', 'weekdays' => '12345']);
+$fields = [
+    ['questions', 'options', 'Worum geht es bei Ihrem Termin?', "Mietergespräch und Bestandsaufnahme der Wohnung\nFolgetermin / Zweitgespräch", 1, ''],
+    ['data', 'text', 'Wohnungsnummer bzw. Lage', '', 1, 'z. B. „3. OG links“ oder „Whg. 12“'],
+    ['data', 'tel', 'Telefonnummer', '', 1, 'Für Rückfragen zum Termin.'],
+    ['data', 'textarea', 'Anmerkungen', '', 0, ''],
 ];
-foreach ($felder as $i => [$schritt, $typ, $bez, $opt, $pflicht, $hinweis]) {
-    Db::einfuegen('felder', ['aktion_id' => $id, 'sortierung' => ($i + 1) * 10, 'schritt' => $schritt, 'typ' => $typ,
-        'bezeichnung' => $bez, 'optionen' => $opt, 'pflicht' => $pflicht, 'hinweis' => $hinweis]);
+foreach ($fields as $i => [$step, $type, $label, $opt, $required, $note]) {
+    Db::insert('fields', ['event_type_id' => $id, 'sort_order' => ($i + 1) * 10, 'step' => $step, 'type' => $type,
+        'label' => $label, 'options' => $opt, 'required' => $required, 'note' => $note]);
 }
-if (einstellung('firma') === '') {
-    einstellung_setzen('firma', 'Muster Hausverwaltung GmbH');
-    einstellung_setzen('kontakt_hinweis', 'Telefonische Terminvereinbarung: 0123 456789 (Mo–Do 9–17 Uhr)');
+if (setting('company') === '') {
+    set_setting('company', 'Muster Hausverwaltung GmbH');
+    set_setting('contact_note', 'Telefonische Terminvereinbarung: 0123 456789 (Mo–Do 9–17 Uhr)');
 }
 Db::pdo()->commit();
-echo "Aktion „demo“ angelegt: " . implode(', ', $tage) . ", 08:00–17:00 Uhr\n";
+echo "Aktion „demo“ angelegt: " . implode(', ', $days) . ", 08:00–17:00 Uhr\n";
