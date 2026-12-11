@@ -517,7 +517,7 @@ if ($s === 'export') {
         }
     }
     header('Content-Type: text/csv; charset=utf-8');
-    header('Content-Disposition: attachment; filename="bookings-' . date('Y-m-d') . '.csv"');
+    header('Content-Disposition: attachment; filename="buchungen-' . date('Y-m-d') . '.csv"');
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF");
     fputcsv($out, ['Aktion', 'Datum', 'Beginn', 'Ende', 'Name', 'E-Mail', ...array_keys($columns), 'Status', 'Kalender', 'Gebucht am'], ';', '"', '');
@@ -530,7 +530,7 @@ if ($s === 'export') {
         fputcsv($out, array_map($cell, [
             $z['title'], local((int) $z['start'])->format('d.m.Y'), timeOfDay((int) $z['start']), timeOfDay((int) $z['end']), $z['name'], $z['email'],
             ...array_map(fn ($k) => $answers[$k] ?? '', array_keys($columns)),
-            $z['status'], Booking::calendarStatusText($z['calendar_status']), date('d.m.Y H:i', (int) $z['created']),
+            ['confirmed' => 'bestätigt', 'cancelled' => 'abgesagt'][$z['status']] ?? $z['status'], Booking::calendarStatusText($z['calendar_status']), date('d.m.Y H:i', (int) $z['created']),
         ]), ';', '"', '');
     }
     exit;

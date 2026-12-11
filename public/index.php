@@ -48,7 +48,7 @@ if (isset($_GET['ics'])) {
         exit('Nicht gefunden');
     }
     header('Content-Type: text/calendar; charset=utf-8');
-    header('Content-Disposition: attachment; filename="appointment.ics"');
+    header('Content-Disposition: attachment; filename="termin.ics"');
     echo Booking::icsForCustomer($b, $eventType, $b['status'] !== 'confirmed');
     exit;
 }
