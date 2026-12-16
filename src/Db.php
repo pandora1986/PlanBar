@@ -39,7 +39,7 @@ final class Db
         $version = (int) $pdo->query('PRAGMA user_version')->fetchColumn();
         if ($version === 0) {
             self::createSchema($pdo);
-            return;
+            $version = 5;
         }
         if ($version < 4) {
             self::migrateLegacy($pdo, $version);
@@ -47,6 +47,48 @@ final class Db
         if ($version < 5) {
             self::migrateToEnglish($pdo);
         }
+        if ($version < 6) {
+            self::addEvents($pdo);
+        }
+    }
+
+    /**
+     * Version 6: Veranstaltungen. Eine Aktion der Art „event“ hat einen festen Termin, ein Platzkontingent und Inhalte
+     * für eine öffentliche Übersicht (Tabelle events). Eine Buchung (Anmeldung) kann mehrere Personen umfassen.
+     */
+    private static function addEvents(PDO $pdo): void
+    {
+        $pdo->exec(<<<'SQL'
+            ALTER TABLE event_types ADD COLUMN kind TEXT NOT NULL DEFAULT 'appointment';
+            ALTER TABLE bookings ADD COLUMN persons INTEGER NOT NULL DEFAULT 1;
+            CREATE TABLE IF NOT EXISTS events (
+                event_type_id INTEGER PRIMARY KEY REFERENCES event_types(id) ON DELETE CASCADE,
+                status TEXT NOT NULL DEFAULT 'draft',
+                category TEXT NOT NULL DEFAULT '',
+                subtitle TEXT NOT NULL DEFAULT '',
+                summary TEXT NOT NULL DEFAULT '',
+                audience TEXT NOT NULL DEFAULT '',
+                start INTEGER NOT NULL,
+                end INTEGER NOT NULL,
+                doors_open INTEGER,
+                registration_deadline INTEGER,
+                venue TEXT NOT NULL DEFAULT '',
+                street TEXT NOT NULL DEFAULT '',
+                postal_code TEXT NOT NULL DEFAULT '',
+                city TEXT NOT NULL DEFAULT '',
+                venue_note TEXT NOT NULL DEFAULT '',
+                image TEXT NOT NULL DEFAULT '',
+                agenda TEXT NOT NULL DEFAULT '',
+                speakers TEXT NOT NULL DEFAULT '',
+                capacity INTEGER NOT NULL DEFAULT 20,
+                max_persons INTEGER NOT NULL DEFAULT 2,
+                price_cents INTEGER NOT NULL DEFAULT 0,
+                price_note TEXT NOT NULL DEFAULT '',
+                updated INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS events_start ON events (status, start);
+            PRAGMA user_version = 6;
+            SQL);
     }
 
     /** Neue Datenbank: Schema in der aktuellen Fassung (Version 5) und Beispiel-Vorlagen. */

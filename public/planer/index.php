@@ -215,6 +215,26 @@ function period_text(int $eventTypeId): string
     return e($text) . ($past ? ' <span class="marke-grau">vorbei</span>' : '');
 }
 
+/** Zeile der Aktionsübersicht für eine Veranstaltung. */
+function event_row(array $a): string
+{
+    $taken = (int) $a['persons'];
+    $capacity = max(1, (int) $a['ev_capacity']);
+    $status = match (true) {
+        $a['ev_status'] === 'cancelled' => '<span class="marke-rot">abgesagt</span>',
+        (int) $a['ev_end'] <= time() => '<span class="marke-grau">vorbei</span>',
+        $a['ev_status'] === 'published' => '<span class="marke-gruen">veröffentlicht</span>',
+        default => '<span class="marke-grau">Entwurf</span>',
+    };
+    return '<tr><td><span class="gedimmt">Veranstaltung</span><br><a href="?s=event&amp;id=' . $a['id'] . '"><strong>' . e($a['title']) . '</strong></a><br>'
+        . ($a['ev_status'] !== 'draft' ? '<a class="link-klein" href="' . e(event_type_url($a)) . '" target="_blank" rel="noopener">' . e(event_type_url($a)) . '</a>' : '') . '</td>'
+        . '<td>' . e(date_de(local((int) $a['ev_start'])->format('Y-m-d'))) . '<br><span class="gedimmt">' . e(timeOfDay((int) $a['ev_start'])) . ' Uhr</span></td>'
+        . '<td><a href="?s=bookings&amp;event_type=' . $a['id'] . '&amp;filter=all">' . $taken . ' von ' . $capacity . ' Plätzen</a>'
+        . '<span class="belegung"><span class="balken"><i style="width:' . min(100, (int) round($taken * 100 / $capacity)) . '%"></i></span></span></td>'
+        . '<td>' . $status . '</td>'
+        . '<td class="aktionen-zelle"><a class="knopf klein" href="?s=event&amp;id=' . $a['id'] . '">Bearbeiten</a></td></tr>';
+}
+
 const EVENT_TYPE_DEFAULTS = [
     'id' => 0, 'title' => '', 'slug' => '', 'intro' => '', 'location' => '', 'duration' => 30, 'interval' => 30, 'buffer' => 0,
     'lead_time' => 12, 'seats' => 1, 'cancel_hours' => 24, 'calendar_url' => '', 'conflict_urls' => '', 'notification' => '',
@@ -269,10 +289,158 @@ function test_calendar(array $eventType): array
     return $result;
 }
 
+/**
+ * Felder aus dem Formular (fe[…]) lesen und prüfen. Fehlermeldungen werden an $errors angehängt.
+ * @return list<array>
+ */
+function read_fields(array &$errors): array
+{
+    $fields = [];
+    foreach (array_values((array) ($_POST['fe'] ?? [])) as $nr => $in) {
+        $f = [
+            'id' => (int) ($in['id'] ?? 0),
+            'label' => trim((string) ($in['label'] ?? '')),
+            'type' => (string) ($in['type'] ?? 'text'),
+            'step' => (string) ($in['step'] ?? 'data'),
+            'options' => trim(str_replace("\r\n", "\n", (string) ($in['options'] ?? ''))),
+            'note' => trim(str_replace("\r\n", "\n", (string) ($in['note'] ?? ''))),
+            'required' => !empty($in['required']) ? 1 : 0,
+            'sort_order' => (int) ($in['sort_order'] ?? 0),
+        ];
+        if (!empty($in['delete']) || ($f['id'] === 0 && $f['label'] === '')) {
+            continue;
+        }
+        $row = 'Feld ' . ($nr + 1) . ': ';
+        if ($f['label'] === '') {
+            $errors[] = $row . 'Bitte eine Bezeichnung angeben.';
+        }
+        if (!isset(Fields::TYPES[$f['type']])) {
+            $f['type'] = 'text';
+        }
+        if (!isset(Fields::STEPS[$f['step']])) {
+            $f['step'] = 'data';
+        }
+        if (in_array($f['type'], Fields::WITH_OPTIONS, true) && !Fields::options($f)) {
+            $errors[] = $row . '„' . $f['label'] . '“ braucht mindestens eine Auswahlmöglichkeit (eine pro Zeile).';
+        }
+        if ($f['type'] === 'note') {
+            $f['required'] = 0;
+        }
+        $fields[] = $f;
+    }
+    return $fields;
+}
+
+/** Felder einer Aktion speichern; nicht mehr enthaltene Felder werden gelöscht. Läuft in der Transaktion des Aufrufers. */
+function save_fields(int $id, array $fields): void
+{
+    $keep = [];
+    foreach ($fields as $i => $f) {
+        $d = ['event_type_id' => $id, 'sort_order' => $f['sort_order'] ?: ($i + 1) * 10, 'step' => $f['step'], 'type' => $f['type'],
+            'label' => $f['label'], 'options' => $f['options'], 'required' => $f['required'], 'note' => $f['note']];
+        if ($f['id'] > 0 && Db::value('SELECT 1 FROM fields WHERE id = ? AND event_type_id = ?', [$f['id'], $id])) {
+            Db::update('fields', $f['id'], $d);
+            $keep[] = $f['id'];
+        } else {
+            $keep[] = Db::insert('fields', $d);
+        }
+    }
+    $placeholder = $keep ? implode(',', array_map('intval', $keep)) : '0';
+    Db::execute("DELETE FROM fields WHERE event_type_id = ? AND id NOT IN ($placeholder)", [$id]);
+}
+
+/** Eingabekarte für ein Feld. $withStep = false blendet „Abfrage“ aus (Veranstaltungen haben keine Terminauswahl). */
+function field_card(string $i, array $f, bool $withStep = true): string
+{
+    $types = '';
+    foreach (Fields::TYPES as $k => $l) {
+        $types .= '<option value="' . $k . '"' . ($k === ($f['type'] ?? 'text') ? ' selected' : '') . '>' . e($l) . '</option>';
+    }
+    $steps = '';
+    foreach (Fields::STEPS as $k => $l) {
+        $steps .= '<option value="' . $k . '"' . ($k === ($f['step'] ?? 'data') ? ' selected' : '') . '>' . e($l) . '</option>';
+    }
+    $withOptions = in_array($f['type'] ?? 'text', Fields::WITH_OPTIONS, true);
+    return '<div class="feldkarte" data-feld>'
+        . '<input type="hidden" name="fe[' . $i . '][id]" value="' . (int) ($f['id'] ?? 0) . '">'
+        . '<div class="raster4">'
+        . '<div class="feld ' . ($withStep ? 'breit2' : 'breit3') . '"><label>Bezeichnung / Frage</label><input name="fe[' . $i . '][label]" value="' . e($f['label'] ?? '') . '" placeholder="z. B. Wohnungsnummer"></div>'
+        . '<div class="feld"><label>Typ</label><select name="fe[' . $i . '][type]" data-typ>' . $types . '</select></div>'
+        . ($withStep
+            ? '<div class="feld"><label>Abfrage</label><select name="fe[' . $i . '][step]">' . $steps . '</select></div>'
+            : '<input type="hidden" name="fe[' . $i . '][step]" value="data">')
+        . '</div>'
+        . '<div class="feld" data-optionen' . ($withOptions ? '' : ' hidden') . '><label>Auswahlmöglichkeiten (eine pro Zeile)</label><textarea name="fe[' . $i . '][options]" rows="3">' . e($f['options'] ?? '') . '</textarea></div>'
+        . '<div class="feld"><label>Hinweis unter der Frage (optional)</label><input name="fe[' . $i . '][note]" value="' . e($f['note'] ?? '') . '"></div>'
+        . '<div class="feldkarte-fuss">'
+        . '<label class="schalter"><input type="checkbox" name="fe[' . $i . '][required]" value="1"' . (!empty($f['required']) ? ' checked' : '') . '> Pflichtfeld</label>'
+        . '<label class="sortierung">Reihenfolge <input type="number" name="fe[' . $i . '][sort_order]" value="' . (int) ($f['sort_order'] ?? 0) . '" min="0" max="9999"></label>'
+        . '<label class="entfernen"><input type="checkbox" name="fe[' . $i . '][delete]" value="1"> entfernen</label>'
+        . '</div></div>';
+}
+
+/** Abschnitt „Abgefragte Angaben“ mit allen Feldkarten. */
+function fields_block(array $fields, string $help, bool $withStep = true): string
+{
+    $html = '<section class="block"><h2>Abgefragte Angaben</h2><p class="hilfe">' . e($help) . '</p><div data-zeilen="felder">';
+    $i = 0;
+    foreach ($fields as $f) {
+        $html .= field_card((string) $i++, $f, $withStep);
+    }
+    return $html . '</div><template id="vorlage-felder">' . field_card('__I__', ['required' => 1, 'step' => 'data'], $withStep) . '</template>'
+        . '<button type="button" class="knopf klein" data-hinzufuegen="felder">+ Feld hinzufügen</button>'
+        . '<noscript>' . field_card((string) $i, ['required' => 1], $withStep) . '</noscript></section>';
+}
+
+/** Kopie einer eigenen Aktion (inaktiv, mit Zeitfenstern, Feldern und ggf. Veranstaltungsdaten als Entwurf). @return int neue ID */
+function duplicate_event_type(int $id): int
+{
+    $orig = own_event_type($id) ?? not_found();
+    $pdo = Db::pdo();
+    $pdo->beginTransaction();
+    $new = $orig;
+    unset($new['id']);
+    $new['title'] .= ' (Kopie)';
+    $base = substr($orig['slug'], 0, 50) . '-kopie';
+    $new['slug'] = $base;
+    for ($i = 2; Db::value('SELECT 1 FROM event_types WHERE slug = ?', [$new['slug']]); $i++) {
+        $new['slug'] = $base . '-' . $i;
+    }
+    $new['active'] = 0;
+    $new['created'] = time();
+    $newId = Db::insert('event_types', $new);
+    foreach (Booking::timeWindows($id) as $z) {
+        unset($z['id']);
+        $z['event_type_id'] = $newId;
+        Db::insert('time_windows', $z);
+    }
+    foreach (Fields::forEventType($id) as $f) {
+        unset($f['id']);
+        $f['event_type_id'] = $newId;
+        Db::insert('fields', $f);
+    }
+    if ($event = Event::load($id)) {
+        $event['event_type_id'] = $newId;
+        $event['status'] = 'draft';
+        $event['updated'] = time();
+        $event['image'] = Event::copyImage($event['image'], $newId);
+        Db::insert('events', $event);
+    }
+    $pdo->commit();
+    return $newId;
+}
+
+// ---------------------------------------------------------------- Veranstaltungen
+if ($s === 'event') {
+    require __DIR__ . '/../../src/planner_event.php';
+    planner_event_page($post ? planner_event_save() : null);
+    exit;
+}
+
 // ---------------------------------------------------------------- Aktionen speichern/duplizieren/löschen
 if ($s === 'event_type' && $post) {
     $id = (int) ($_POST['id'] ?? 0);
-    if ($id > 0 && !own_event_type($id)) {
+    if ($id > 0 && (own_event_type($id)['kind'] ?? 'appointment') !== 'appointment') {
         not_found();
     }
     $input = (array) ($_POST['a'] ?? []);
@@ -302,47 +470,12 @@ if ($s === 'event_type' && $post) {
             'delete' => !empty($z['delete']),
         ];
     }
-    $fieldsInput = [];
-    foreach ((array) ($_POST['fe'] ?? []) as $f) {
-        $fieldsInput[] = [
-            'id' => (int) ($f['id'] ?? 0),
-            'label' => trim((string) ($f['label'] ?? '')),
-            'type' => (string) ($f['type'] ?? 'text'),
-            'step' => (string) ($f['step'] ?? 'data'),
-            'options' => trim(str_replace("\r\n", "\n", (string) ($f['options'] ?? ''))),
-            'note' => trim(str_replace("\r\n", "\n", (string) ($f['note'] ?? ''))),
-            'required' => !empty($f['required']) ? 1 : 0,
-            'sort_order' => (int) ($f['sort_order'] ?? 0),
-            'delete' => !empty($f['delete']),
-        ];
-    }
+    $fieldErrors = [];
+    $fields = read_fields($fieldErrors);
 
     // Duplizieren
-    if (isset($_POST['duplicate']) && $id > 0 && ($orig = Booking::eventType($id))) {
-        $pdo = Db::pdo();
-        $pdo->beginTransaction();
-        $new = $orig;
-        unset($new['id']);
-        $new['title'] .= ' (Kopie)';
-        $base = substr($orig['slug'], 0, 50) . '-kopie';
-        $new['slug'] = $base;
-        for ($i = 2; Db::value('SELECT 1 FROM event_types WHERE slug = ?', [$new['slug']]); $i++) {
-            $new['slug'] = $base . '-' . $i;
-        }
-        $new['active'] = 0;
-        $new['created'] = time();
-        $newId = Db::insert('event_types', $new);
-        foreach (Booking::timeWindows($id) as $z) {
-            unset($z['id']);
-            $z['event_type_id'] = $newId;
-            Db::insert('time_windows', $z);
-        }
-        foreach (Fields::forEventType($id) as $f) {
-            unset($f['id']);
-            $f['event_type_id'] = $newId;
-            Db::insert('fields', $f);
-        }
-        $pdo->commit();
+    if (isset($_POST['duplicate']) && $id > 0) {
+        $newId = duplicate_event_type($id);
         message('ok', 'Kopie angelegt (noch nicht aktiv). Bitte Titel, Adresse und Zeitfenster anpassen.');
         redirect('?s=event_type&id=' . $newId);
     }
@@ -368,7 +501,7 @@ if ($s === 'event_type' && $post) {
         $a['slug'] = slug_from($a['title']);
     }
     $a['slug'] = strtolower($a['slug']);
-    if (!preg_match('/^[a-z0-9][a-z0-9-]{0,79}$/', $a['slug']) || in_array($a['slug'], ['admin', 'assets', 'cancel'], true)) {
+    if (!preg_match('/^[a-z0-9][a-z0-9-]{0,79}$/', $a['slug']) || in_array($a['slug'], ['admin', 'assets', 'cancel', 'api', 'planer', 'image'], true)) {
         $errors[] = 'Die Adresse darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten (z. B. „mietergespraeche-2026“).';
     } elseif (Db::value('SELECT 1 FROM event_types WHERE slug = ? AND id <> ?', [$a['slug'], $id])) {
         $errors[] = 'Die Adresse „' . $a['slug'] . '“ ist bereits vergeben.';
@@ -425,29 +558,7 @@ if ($s === 'event_type' && $post) {
         unset($z['delete']);
         $timeWindows[] = $z;
     }
-    $fields = [];
-    foreach ($fieldsInput as $nr => $f) {
-        if ($f['delete'] || ($f['id'] === 0 && $f['label'] === '')) {
-            continue;
-        }
-        $row = 'Feld ' . ($nr + 1) . ': ';
-        if ($f['label'] === '') {
-            $errors[] = $row . 'Bitte eine Bezeichnung angeben.';
-        }
-        if (!isset(Fields::TYPES[$f['type']])) {
-            $f['type'] = 'text';
-        }
-        if (!isset(Fields::STEPS[$f['step']])) {
-            $f['step'] = 'data';
-        }
-        if (in_array($f['type'], Fields::WITH_OPTIONS, true) && !Fields::options($f)) {
-            $errors[] = $row . '„' . $f['label'] . '“ braucht mindestens eine Auswahlmöglichkeit (eine pro Zeile).';
-        }
-        if ($f['type'] === 'note') {
-            $f['required'] = 0;
-        }
-        $fields[] = $f;
-    }
+    $errors = [...$errors, ...$fieldErrors];
 
     if (isset($_POST['calendar_test'])) {
         foreach (test_calendar($a) as [$type, $text]) {
@@ -471,19 +582,7 @@ if ($s === 'event_type' && $post) {
         foreach ($timeWindows as $z) {
             Db::insert('time_windows', ['event_type_id' => $id] + $z);
         }
-        $keep = [];
-        foreach ($fields as $i => $f) {
-            $d = ['event_type_id' => $id, 'sort_order' => $f['sort_order'] ?: ($i + 1) * 10, 'step' => $f['step'], 'type' => $f['type'],
-                'label' => $f['label'], 'options' => $f['options'], 'required' => $f['required'], 'note' => $f['note']];
-            if ($f['id'] > 0 && Db::value('SELECT 1 FROM fields WHERE id = ? AND event_type_id = ?', [$f['id'], $id])) {
-                Db::update('fields', $f['id'], $d);
-                $keep[] = $f['id'];
-            } else {
-                $keep[] = Db::insert('fields', $d);
-            }
-        }
-        $placeholder = $keep ? implode(',', array_map('intval', $keep)) : '0';
-        Db::execute("DELETE FROM fields WHERE event_type_id = ? AND id NOT IN ($placeholder)", [$id]);
+        save_fields($id, $fields);
         $pdo->commit();
         message('ok', 'Gespeichert.');
         redirect('?s=event_type&id=' . $id);
@@ -520,7 +619,7 @@ if ($s === 'export') {
     header('Content-Disposition: attachment; filename="buchungen-' . date('Y-m-d') . '.csv"');
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF");
-    fputcsv($out, ['Aktion', 'Datum', 'Beginn', 'Ende', 'Name', 'E-Mail', ...array_keys($columns), 'Status', 'Kalender', 'Gebucht am'], ';', '"', '');
+    fputcsv($out, ['Aktion', 'Datum', 'Beginn', 'Ende', 'Name', 'E-Mail', 'Personen', ...array_keys($columns), 'Status', 'Kalender', 'Gebucht am'], ';', '"', '');
     foreach ($rows as $z) {
         $answers = [];
         foreach (Booking::answers($z) as [$label, $value]) {
@@ -528,7 +627,7 @@ if ($s === 'export') {
         }
         $cell = fn ($v) => preg_match('/^[=+\-@]/', (string) $v) ? "'" . $v : $v; // keine Formeln in Excel
         fputcsv($out, array_map($cell, [
-            $z['title'], local((int) $z['start'])->format('d.m.Y'), timeOfDay((int) $z['start']), timeOfDay((int) $z['end']), $z['name'], $z['email'],
+            $z['title'], local((int) $z['start'])->format('d.m.Y'), timeOfDay((int) $z['start']), timeOfDay((int) $z['end']), $z['name'], $z['email'], (int) $z['persons'],
             ...array_map(fn ($k) => $answers[$k] ?? '', array_keys($columns)),
             ['confirmed' => 'bestätigt', 'cancelled' => 'abgesagt'][$z['status']] ?? $z['status'], Booking::calendarStatusText($z['calendar_status']), date('d.m.Y H:i', (int) $z['created']),
         ]), ';', '"', '');
@@ -544,6 +643,9 @@ if ($s === 'event_type') {
         [$a, $timeWindows, $fields, $errors] = $GLOBALS['form'];
     } else {
         $a = $id ? own_event_type($id) : EVENT_TYPE_DEFAULTS;
+        if ($a && ($a['kind'] ?? 'appointment') === 'event') {
+            redirect('?s=event&id=' . $id);
+        }
         if (!$a) {
             http_response_code(404);
             admin_page('Nicht gefunden', '<p>Aktion nicht gefunden.</p>', 'event_types');
@@ -566,32 +668,6 @@ if ($s === 'event_type') {
             $html .= '<label><input type="checkbox" name="z[' . $i . '][wt][]" value="' . $n . '"' . (str_contains($wt, (string) $n) ? ' checked' : '') . '><span>' . $short . '</span></label>';
         }
         return $html . '</td><td><label class="entfernen" title="Zeile entfernen"><input type="checkbox" name="z[' . $i . '][delete]" value="1"> <span>entfernen</span></label></td></tr>';
-    };
-
-    $fieldCard = function (string $i, array $f): string {
-        $types = '';
-        foreach (Fields::TYPES as $k => $l) {
-            $types .= '<option value="' . $k . '"' . ($k === ($f['type'] ?? 'text') ? ' selected' : '') . '>' . e($l) . '</option>';
-        }
-        $steps = '';
-        foreach (Fields::STEPS as $k => $l) {
-            $steps .= '<option value="' . $k . '"' . ($k === ($f['step'] ?? 'data') ? ' selected' : '') . '>' . e($l) . '</option>';
-        }
-        $withOptions = in_array($f['type'] ?? 'text', Fields::WITH_OPTIONS, true);
-        return '<div class="feldkarte" data-feld>'
-            . '<input type="hidden" name="fe[' . $i . '][id]" value="' . (int) ($f['id'] ?? 0) . '">'
-            . '<div class="raster4">'
-            . '<div class="feld breit2"><label>Bezeichnung / Frage</label><input name="fe[' . $i . '][label]" value="' . e($f['label'] ?? '') . '" placeholder="z. B. Wohnungsnummer"></div>'
-            . '<div class="feld"><label>Typ</label><select name="fe[' . $i . '][type]" data-typ>' . $types . '</select></div>'
-            . '<div class="feld"><label>Abfrage</label><select name="fe[' . $i . '][step]">' . $steps . '</select></div>'
-            . '</div>'
-            . '<div class="feld" data-optionen' . ($withOptions ? '' : ' hidden') . '><label>Auswahlmöglichkeiten (eine pro Zeile)</label><textarea name="fe[' . $i . '][options]" rows="3">' . e($f['options'] ?? '') . '</textarea></div>'
-            . '<div class="feld"><label>Hinweis unter der Frage (optional)</label><input name="fe[' . $i . '][note]" value="' . e($f['note'] ?? '') . '"></div>'
-            . '<div class="feldkarte-fuss">'
-            . '<label class="schalter"><input type="checkbox" name="fe[' . $i . '][required]" value="1"' . (!empty($f['required']) ? ' checked' : '') . '> Pflichtfeld</label>'
-            . '<label class="sortierung">Reihenfolge <input type="number" name="fe[' . $i . '][sort_order]" value="' . (int) ($f['sort_order'] ?? 0) . '" min="0" max="9999"></label>'
-            . '<label class="entfernen"><input type="checkbox" name="fe[' . $i . '][delete]" value="1"> entfernen</label>'
-            . '</div></div>';
     };
 
     $title = $id ? 'Aktion bearbeiten' : 'Neue Aktion';
@@ -652,16 +728,7 @@ if ($s === 'event_type') {
         . '</div></section>';
 
     // Felder
-    $html .= '<section class="block"><h2>Abgefragte Angaben</h2>'
-        . '<p class="hilfe">Name und E-Mail-Adresse werden immer abgefragt. Hier legen Sie weitere Felder an. Felder „Vor der Terminauswahl“ erscheinen auf einer eigenen Fragen-Seite vor dem Kalender (z. B. Art des Termins).</p>'
-        . '<div data-zeilen="felder">';
-    $i = 0;
-    foreach ($fields as $f) {
-        $html .= $fieldCard((string) $i++, $f);
-    }
-    $html .= '</div><template id="vorlage-felder">' . $fieldCard('__I__', ['required' => 1, 'step' => 'data']) . '</template>'
-        . '<button type="button" class="knopf klein" data-hinzufuegen="felder">+ Feld hinzufügen</button>'
-        . '<noscript>' . $fieldCard((string) $i, ['required' => 1]) . '</noscript></section>';
+    $html .= fields_block($fields, 'Name und E-Mail-Adresse werden immer abgefragt. Hier legen Sie weitere Felder an. Felder „Vor der Terminauswahl“ erscheinen auf einer eigenen Fragen-Seite vor dem Kalender (z. B. Art des Termins).');
 
     // Kalender & Benachrichtigung
     $html .= '<section class="block"><h2>Kalender (CalDAV)</h2>'
@@ -761,7 +828,8 @@ if ($s === 'bookings') {
     if (!$list) {
         $html .= '<p class="leer">Keine Buchungen gefunden.</p>';
     } else {
-        $html .= '<p class="gedimmt">' . count($list) . ' Buchung(en)</p><div class="tabelle-scroll"><table class="liste buchungen"><thead><tr>'
+        $persons = array_sum(array_map(fn ($b) => $b['status'] === 'confirmed' ? (int) $b['persons'] : 0, $list));
+        $html .= '<p class="gedimmt">' . count($list) . ' Buchung(en)' . ($persons !== count($list) ? ', ' . $persons . ' Personen bestätigt' : '') . '</p><div class="tabelle-scroll"><table class="liste buchungen"><thead><tr>'
             . '<th>Termin</th><th>Name / Angaben</th>' . ($eventTypeId ? '' : '<th>Aktion</th>') . '<th>Kalender</th><th></th></tr></thead><tbody>';
         $lastDay = '';
         foreach ($list as $b) {
@@ -779,7 +847,8 @@ if ($s === 'bookings') {
             $html .= '<tr' . ($b['status'] !== 'confirmed' ? ' class="storniert"' : '') . '>'
                 . '<td class="zeit">' . ($filter === 'cancelled' ? e(date_short((int) $b['start'])) . '<br>' : '') . e(timeOfDay((int) $b['start'])) . '–' . e(timeOfDay((int) $b['end']))
                 . ($b['status'] !== 'confirmed' ? '<br><span class="marke-rot">abgesagt</span>' : '') . '</td>'
-                . '<td><details><summary><strong>' . e($b['name']) . '</strong> · <a href="mailto:' . e($b['email']) . '">' . e($b['email']) . '</a></summary>'
+                . '<td><details><summary><strong>' . e($b['name']) . '</strong>' . ((int) $b['persons'] > 1 ? ' <span class="marke-grau">' . (int) $b['persons'] . ' Personen</span>' : '')
+                . ' · <a href="mailto:' . e($b['email']) . '">' . e($b['email']) . '</a></summary>'
                 . '<dl class="angaben">' . $answers . '<dt>Gebucht am</dt><dd>' . date('d.m.Y H:i', (int) $b['created']) . '</dd>'
                 . ($b['cancelled'] ? '<dt>Abgesagt am</dt><dd>' . date('d.m.Y H:i', (int) $b['cancelled']) . '</dd>' : '') . '</dl></details></td>'
                 . ($eventTypeId ? '' : '<td>' . e($b['title']) . '</td>')
@@ -808,15 +877,23 @@ if ($s === 'bookings') {
 // Standard: Aktionsübersicht
 $eventTypes = Db::all('SELECT a.*,
         (SELECT COUNT(*) FROM bookings b WHERE b.event_type_id = a.id AND b.status = \'confirmed\' AND b.end > ?) AS upcoming,
-        (SELECT COUNT(*) FROM bookings b WHERE b.event_type_id = a.id AND b.status = \'confirmed\') AS total
-    FROM event_types a WHERE a.user_id = ? ORDER BY a.active DESC, a.created DESC, a.id DESC', [time(), ME]);
-$html = '<div class="titelzeile"><h1>Aktionen</h1><a class="knopf primaer" href="?s=event_type">+ Neue Aktion</a></div>';
+        (SELECT COUNT(*) FROM bookings b WHERE b.event_type_id = a.id AND b.status = \'confirmed\') AS total,
+        (SELECT COALESCE(SUM(b.persons), 0) FROM bookings b WHERE b.event_type_id = a.id AND b.status = \'confirmed\') AS persons,
+        e.status AS ev_status, e.start AS ev_start, e.end AS ev_end, e.capacity AS ev_capacity
+    FROM event_types a LEFT JOIN events e ON e.event_type_id = a.id
+    WHERE a.user_id = ? ORDER BY a.active DESC, a.created DESC, a.id DESC', [time(), ME]);
+$html = '<div class="titelzeile"><h1>Aktionen</h1><div class="knopfgruppe"><a class="knopf" href="?s=event">+ Neue Veranstaltung</a>'
+    . '<a class="knopf primaer" href="?s=event_type">+ Neue Aktion</a></div></div>';
 if (!$eventTypes) {
     $html .= '<div class="leer-block"><p>Noch keine Aktion angelegt.</p><p>Eine Aktion ist eine Buchungsseite mit eigenem Link, z. B. „Mietergespräche Rodauer Weg 29, 17.–19. Januar“.</p>'
         . '<a class="knopf primaer" href="?s=event_type">Erste Aktion anlegen</a></div>';
 } else {
     $html .= '<div class="tabelle-scroll"><table class="liste"><thead><tr><th>Aktion</th><th>Zeitraum</th><th>Buchungen</th><th>Status</th><th></th></tr></thead><tbody>';
     foreach ($eventTypes as $a) {
+        if ($a['kind'] === 'event') {
+            $html .= event_row($a);
+            continue;
+        }
         $html .= '<tr><td><a href="?s=event_type&amp;id=' . $a['id'] . '"><strong>' . e($a['title']) . '</strong></a><br>'
             . '<a class="link-klein" href="' . e(event_type_url($a)) . '" target="_blank" rel="noopener">' . e(event_type_url($a)) . '</a></td>'
             . '<td>' . period_text((int) $a['id']) . '</td>'
