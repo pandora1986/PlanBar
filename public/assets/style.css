@@ -211,3 +211,11 @@ button.monat-nav:hover { border-color: var(--linie); }
   h1 { font-size: 1.35rem; }
   .aktionen .knopf { flex: 1; }
 }
+
+/* Veranstaltungen */
+.va-bild { display: block; width: 100%; max-height: 340px; object-fit: cover; border-radius: var(--radius, 8px); margin: 0 0 1.25rem; }
+.va-untertitel { font-size: 1.1rem; margin-top: -.25rem; }
+.va-fakten { margin-bottom: 1.25rem; }
+.va-ablauf dt { font-variant-numeric: tabular-nums; }
+.va-referenten { padding-left: 1.1rem; }
+.va-referenten li { margin: .25rem 0; }

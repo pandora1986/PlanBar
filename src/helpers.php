@@ -122,7 +122,7 @@ function base_url(): string
     }
     $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
     $path = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/'));
-    $path = preg_replace('~/(admin|planer)$~', '', $path);
+    $path = preg_replace('~/(admin|planer|api)$~', '', $path);
     return (is_https() ? 'https' : 'http') . '://' . $host . rtrim($path, '/');
 }
 

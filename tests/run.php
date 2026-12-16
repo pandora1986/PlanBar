@@ -293,9 +293,10 @@ if (!extension_loaded('pdo_sqlite')) {
     check('Migration: Datei heißt planbar.sqlite', [is_file("$tmp/planbar.sqlite"), is_file("$tmp/termine.sqlite")], [true, false]);
     $new = new PDO("sqlite:$tmp/planbar.sqlite");
     $col = fn (string $sql) => $new->query($sql)->fetchAll(PDO::FETCH_COLUMN);
-    check('Migration: Version', (int) $new->query('PRAGMA user_version')->fetchColumn(), 5);
+    check('Migration: Version', (int) $new->query('PRAGMA user_version')->fetchColumn(), 6);
     check('Migration: Tabellen', $col("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"),
-        ['bookings', 'event_types', 'fields', 'settings', 'templates', 'throttle', 'time_windows', 'users']);
+        ['bookings', 'event_types', 'events', 'fields', 'settings', 'templates', 'throttle', 'time_windows', 'users']);
+    check('Migration: bestehende Aktionen sind Terminaktionen', $col('SELECT DISTINCT kind FROM event_types'), ['appointment']);
     check('Migration v4: Anmeldenamen (Doppelte und Konten ohne E-Mail behalten den alten)',
         $new->query('SELECT id, username FROM users ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR),
         [1 => 'anna@example.de', 2 => 'ohne', 3 => 'doppelt', 4 => 'bernd@example.de']);
@@ -312,7 +313,7 @@ if (!extension_loaded('pdo_sqlite')) {
         ['accent' => '#112233', 'header_style' => 'bar', 'button_uppercase' => 1, 'css' => '.karte{color:red}']);
     check('Migration: Drosselung geleert', (int) $new->query('SELECT COUNT(*) FROM throttle')->fetchColumn(), 0);
     check('Migration: Indizes', $col("SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%' ORDER BY name"),
-        ['bookings_time', 'event_types_user', 'throttle_idx']);
+        ['bookings_time', 'event_types_user', 'events_start', 'throttle_idx']);
     $new = null;
     check('Migration: zweiter Start ändert nichts', $openDb($tmp), [0, '']);
     $removeDir($tmp);
@@ -323,7 +324,7 @@ if (!extension_loaded('pdo_sqlite')) {
     check('Neue Datenbank: läuft ohne Fehler', $openDb($tmp), [0, '']);
     $new = new PDO("sqlite:$tmp/planbar.sqlite");
     check('Neue Datenbank: Version und Vorlagen', [(int) $new->query('PRAGMA user_version')->fetchColumn(),
-        (int) $new->query('SELECT COUNT(*) FROM templates')->fetchColumn()], [5, 2]);
+        (int) $new->query('SELECT COUNT(*) FROM templates')->fetchColumn()], [6, 2]);
     $new = null;
     $removeDir($tmp);
 }
@@ -378,6 +379,29 @@ putenv('PB_TRUSTED_HOSTS');
 putenv('PB_BLOCK_OTHER_EVENT_TYPES');
 check('Docker: Umgebungsvariablen kommen an', [$fromEnv['trusted_hosts'], $fromEnv['block_other_event_types']], [['intern.example', '192.168.1.5'], false]);
 check('Docker: ohne PB_TRUSTED_HOSTS gilt die Vorgabe', array_key_exists('trusted_hosts', require __DIR__ . '/../deploy/config.env.php'), false);
+
+// --- Veranstaltungen: reine Funktionen
+check('Ablauf: Zeilen mit und ohne Uhrzeit', Event::agenda("18:45 Einlass\n19.00 Uhr – Begrüßung\n\nFragen"), [
+    ['time' => '18:45', 'title' => 'Einlass'], ['time' => '19:00', 'title' => 'Begrüßung'], ['time' => '', 'title' => 'Fragen'],
+]);
+check('Referenten: Name | Rolle', Event::speakers("Anna Muster | Referentin\nBernd\n"), [['name' => 'Anna Muster', 'role' => 'Referentin'], ['name' => 'Bernd', 'role' => '']]);
+check('Preis lesen', array_map([Event::class, 'centsFrom'], ['', '0', '25', '24,50', '24.5', '1.234,50 €', '1.234', 'abc', '1,234', '-5']),
+    [0, 0, 2500, 2450, 2450, 123450, 123400, null, null, null]);
+check('Preis anzeigen', [Event::priceText(0), Event::priceText(2500), Event::priceText(2450), Event::priceText(123450)], ['kostenfrei', '25 €', '24,50 €', '1.234,50 €']);
+check('Preis in der Bearbeitung', [Event::priceInput(2500), Event::priceInput(2450)], ['25', '24,50']);
+$ev = ['status' => 'published', 'start' => 2000, 'registration_deadline' => null, 'capacity' => 10, 'venue' => 'Saal', 'street' => '', 'postal_code' => '12345', 'city' => 'Ort'];
+check('Anmeldung offen bis Beginn', [Event::registrationOpen($ev, 1999), Event::registrationOpen($ev, 2000)], [true, false]);
+check('Anmeldeschluss vor Beginn', Event::registrationOpen(['registration_deadline' => 1500] + $ev, 1600), false);
+check('Entwurf: keine Anmeldung', Event::registrationOpen(['status' => 'draft'] + $ev, 1000), false);
+check('freie Plätze nie negativ', [Event::free($ev, 4), Event::free($ev, 12)], [6, 0]);
+check('Ort als Text ohne leere Teile', Event::venueText($ev), 'Saal, 12345 Ort');
+
+if (!extension_loaded('pdo_sqlite')) {
+    echo "(Veranstaltungs-Szenario übersprungen: pdo_sqlite fehlt in diesem PHP)\n";
+} else {
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/events_db.php') . ' 2>&1', $eventOutput, $eventRc);
+    check('Veranstaltungs-Szenario (tests/events_db.php)', [$eventRc, implode("\n", $eventOutput)], [0, '']);
+}
 
 echo ($errors === 0 ? "✓ alle $count Prüfungen bestanden\n" : "$errors von $count Prüfungen fehlgeschlagen\n");
 exit($errors === 0 ? 0 : 1);

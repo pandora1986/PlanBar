@@ -53,6 +53,13 @@ if (isset($_GET['ics'])) {
     exit;
 }
 
+// Veranstaltungen haben einen eigenen Ablauf (Infos, Personenzahl, kein Kalender)
+if (($eventType['kind'] ?? 'appointment') === 'event') {
+    require __DIR__ . '/../src/event_page.php';
+    event_page($eventType);
+    exit;
+}
+
 // Bestätigungsseite nach erfolgreicher Buchung
 if (isset($_GET['done'])) {
     $b = Db::one('SELECT * FROM bookings WHERE token = ? AND event_type_id = ?', [(string) $_GET['done'], (int) $eventType['id']]);

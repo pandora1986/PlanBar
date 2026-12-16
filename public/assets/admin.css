@@ -27,14 +27,16 @@ body.admin { background: var(--grund); font-size: 15px; }
 .raster2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
 .raster4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 16px; }
 .raster4 .breit2 { grid-column: span 2; }
+.raster4 .breit3 { grid-column: span 3; }
 .abstand { margin-top: 1.25rem; }
 @media (max-width: 800px) {
   .raster2 { grid-template-columns: 1fr; }
   .raster4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .raster4 .breit3 { grid-column: 1 / -1; }
 }
 @media (max-width: 480px) {
   .raster4 { grid-template-columns: 1fr; }
-  .raster4 .breit2 { grid-column: auto; }
+  .raster4 .breit2, .raster4 .breit3 { grid-column: auto; }
 }
 
 .mit-einheit { display: flex; align-items: center; gap: 6px; }
@@ -176,3 +178,10 @@ details.feld summary { cursor: pointer; font-weight: 600; margin-bottom: .5rem; 
 .vorlage-muster { position: relative; height: 84px; display: flex; align-items: flex-end; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--linie); }
 .vorlage-muster span { position: absolute; left: 0; right: 0; top: 0; height: 22px; border-bottom: 1px solid rgba(0,0,0,.06); }
 .vorlage-muster i { width: 34px; height: 34px; border-radius: 50%; box-shadow: 0 0 0 2px #fff, 0 1px 3px rgba(0,0,0,.2); }
+
+/* Veranstaltungen */
+.va-bildvorschau { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.va-bildvorschau img { max-width: 260px; max-height: 160px; border-radius: var(--radius); border: 1px solid var(--linie); object-fit: cover; }
+.belegung { display: inline-block; min-width: 140px; }
+.belegung .balken { display: block; height: 6px; background: var(--grund); border-radius: 99px; overflow: hidden; margin-top: 4px; }
+.belegung .balken i { display: block; height: 100%; background: var(--akzent); }

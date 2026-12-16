@@ -8,8 +8,8 @@ Drei Bereiche:
 
 | Bereich | Adresse | Wer | Zweck |
 |---|---|---|---|
-| Buchungsseiten | `/<adresse>` | Kunden | Termin buchen, absagen |
-| Terminplaner | `/planer/` | Mitarbeiter (eigenes Konto) | Eigene Aktionen, Zeitfenster, Pflichtfelder, Buchungen, Profil mit Kalender-Zugang (CalDAV) |
+| Buchungsseiten | `/<adresse>` | Kunden | Termin buchen bzw. zu einer Veranstaltung anmelden, absagen |
+| Terminplaner | `/planer/` | Mitarbeiter (eigenes Konto) | Eigene Aktionen und Veranstaltungen, Zeitfenster, Pflichtfelder, Buchungen und Teilnehmer, Profil mit Kalender-Zugang (CalDAV) |
 | Nutzerverwaltung | `/admin/` | Administrator (Zugang aus `.env` bzw. `config.php`) | Mitarbeiter anlegen, sperren, Passwort zurücksetzen, löschen; Design-Vorlagen für die Buchungsseiten; globale Einstellungen. Keine Terminplaner-Funktionen. |
 
 Terminplaner und Nutzerverwaltung lassen sich in andere Seiten einbetten, z. B. über die Nextcloud-App „Externe Seiten“.
@@ -42,6 +42,14 @@ Terminplaner und Nutzerverwaltung lassen sich in andere Seiten einbetten, z. B. 
   - Mitarbeiter wählen im Terminplaner je Aktion unter *Design der Buchungsseite* eine Vorlage. Ohne Vorlage gelten Farbe und Logo aus den globalen Einstellungen. Die Vorlage gilt auch für die Absageseite.
   - Mitgeliefert werden zwei Beispiel-Vorlagen als Ausgangspunkt für eigene Hausfarben: **Beispiel: Modern** (Montserrat, Kopfbalken, Zierleiste) und **Beispiel: Sachlich** (Hanken Grotesk, eckige Formen). Sie werden nur angelegt, wenn noch keine Vorlage existiert, und lassen sich frei ändern oder löschen.
   - Die Schriften liegen unter `public/assets/fonts/` und werden vom eigenen Server geladen (keine Google-Fonts-Anfragen). Lizenz: SIL Open Font License 1.1, die Lizenztexte liegen daneben.
+- **Veranstaltungen** (Seminare, Infoabende, Workshops): eine Aktion mit festem Termin und Platzkontingent, angelegt im Terminplaner über *+ Neue Veranstaltung*.
+  - Inhalte: Titel, Untertitel, Art, Kurztext für Übersichten, Beschreibung, Zielgruppe, Bild (Upload, JPEG/PNG/WebP bis 4 MB, gespeichert unter `var/images/`), Ablauf (`19:00 Begrüßung` je Zeile), Referenten (`Name | Rolle` je Zeile), Ort mit Anfahrtshinweis, Einlass.
+  - Plätze, Personen je Anmeldung, Preis pro Person (nur Anzeige, Online-Zahlung gibt es noch nicht), Anmeldeschluss, Frist für die Online-Absage, Zusatzfragen wie bei Aktionen.
+  - Sichtbarkeit *Entwurf* oder *Veröffentlicht*. **Veranstaltung absagen** storniert alle Anmeldungen und informiert die Teilnehmer per E-Mail; die Seite zeigt danach „abgesagt“.
+  - Öffentliche Seite `/<adresse>`: Infos, Anmeldeformular mit Personenzahl, Prüfen, Bestätigung. Plätze werden unter Datenbanksperre gezählt, damit nicht überbucht wird.
+  - Kalender: Für Veranstaltungen wird kein CalDAV-Kalender abgefragt oder beschrieben. Eine veröffentlichte Veranstaltung belegt aber die Zeit in den anderen Aktionen derselben Person (wie Buchungen, siehe `block_other_event_types`). Termine blockieren umgekehrt keine Veranstaltung.
+  - Teilnehmer erscheinen unter *Buchungen* (mit Personenzahl, CSV-Export mit Spalte „Personen“). Mails: Anmeldebestätigung mit `.ics`, Benachrichtigung mit Belegung, Storno, Absage.
+  - **Öffentliche Liste** `GET /api/events.php` für Webseiten, siehe *Öffentliche Liste der Veranstaltungen*.
 - **Schutz vor Doppelbuchung**: Kurz vor dem Speichern wird unter einer Datenbanksperre noch einmal gegen Kalender und Datenbank geprüft. Eine Buchung sperrt die Zeit auch in den anderen Aktionen derselben Person (abschaltbar mit `block_other_event_types` bzw. `PB_BLOCK_OTHER_EVENT_TYPES`).
 - **Ohne Cookies** im öffentlichen Teil: Der Zustand steckt in den Formularfeldern. Die Seite funktioniert deshalb auch eingebettet (iframe).
 
@@ -50,15 +58,42 @@ Terminplaner und Nutzerverwaltung lassen sich in andere Seiten einbetten, z. B. 
 ```
 config.example.php   Vorlage für config.php (Webhosting; Zugangsdaten, nie im Repo)
 docker-compose.yml   Schnellstart mit Docker (Port 8080)
-public/              Webroot: index.php (Buchung), storno.php, planer/, admin/, assets/
-src/                 Code (Db, CalDav, Ical, Slots, Fields, Mailer, Booking, User, Auth, Templates, view, helpers)
-bin/                 admin-hash.php (Passwort-Hash), demo.php (Beispiel-Aktion), backup.php (SQLite-Sicherung)
+public/              Webroot: index.php (Buchung), storno.php, image.php (Veranstaltungsbilder), api/events.php, planer/, admin/, assets/
+src/                 Code (Db, CalDav, Ical, Slots, Fields, Mailer, Booking, Event, User, Auth, Templates, view, helpers)
+bin/                 admin-hash.php (Passwort-Hash), demo.php (Beispiel-Aktion), demo-event.php (Beispiel-Veranstaltung), backup.php (SQLite-Sicherung)
 deploy/              Docker-Image, .env-Vorlage, Compose-Datei und Deploy-Skript für einen VPS hinter Reverse Proxy
 tests/run.php        Unit-Tests ohne Abhängigkeiten
-var/                 entsteht zur Laufzeit: planbar.sqlite, error.log, mails/ (Testmodus, nur lokal und in Tests)
+var/                 entsteht zur Laufzeit: planbar.sqlite, error.log, images/ (Veranstaltungsbilder), mails/ (Testmodus, nur lokal und in Tests)
 ```
 
 Voraussetzungen: PHP ≥ 8.1 mit `pdo_sqlite` (SQLite ≥ 3.25), `curl`, `openssl`, `mbstring`, `dom` und `iconv`. Composer und eine Datenbank werden nicht gebraucht.
+
+## Öffentliche Liste der Veranstaltungen
+
+`GET /api/events.php` liefert alle veröffentlichten und abgesagten Veranstaltungen, die noch nicht vorbei sind, nach Beginn sortiert. Die Antwort enthält keine Teilnehmerdaten und darf von jeder Webseite abgerufen werden (CORS offen, 60 Sekunden Cache). Gedacht ist sie für eine Webseite, die daraus regelmäßig eine eigene Übersicht erzeugt; angemeldet wird immer auf der Seite in `url`.
+
+```json
+{
+  "version": 1,
+  "generated": "2027-01-07T12:00:00+01:00",
+  "events": [{
+    "id": 7, "slug": "infoabend-2027-01", "title": "Infoabend", "subtitle": "", "category": "Infoabend",
+    "summary": "Kurztext für Übersichten", "description": "Beschreibung (Absätze, **fett**)", "audience": "",
+    "start": "2027-01-28T19:00:00+01:00", "end": "2027-01-28T21:00:00+01:00", "doors_open": "2027-01-28T18:45:00+01:00",
+    "registration_deadline": "2027-01-28T19:00:00+01:00",
+    "venue": {"name": "Gemeindesaal", "street": "Musterweg 1", "postal_code": "12345", "city": "Musterstadt", "note": ""},
+    "image": "https://termine.example.de/image.php?n=ev-7-0123456789ab.jpg",
+    "agenda": [{"time": "19:00", "title": "Begrüßung"}], "speakers": [{"name": "Erika Beispiel", "role": "Referentin"}],
+    "price_cents": 2500, "price_note": "", "capacity": 25, "seats_free": 18, "max_persons": 3,
+    "status": "published", "registration_open": true, "url": "https://termine.example.de/infoabend-2027-01",
+    "updated": "2027-01-06T10:00:00+01:00"
+  }]
+}
+```
+
+- `status`: `published` oder `cancelled` (abgesagte bleiben bis zu ihrem Ende in der Liste). `doors_open`, `image` und `updated` können `null` sein.
+- `registration_open` ist `false`, wenn der Anmeldeschluss vorbei oder alles ausgebucht ist. `seats_free` ist eine Momentaufnahme.
+- `version` wird nur bei inkompatiblen Änderungen erhöht. Neue Felder können ohne neue Version dazukommen.
 
 ## Lokal testen
 

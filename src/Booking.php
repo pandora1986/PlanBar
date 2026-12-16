@@ -89,6 +89,8 @@ final class Booking
             ) as $b) {
                 $busy[] = [(int) $b['start'], (int) $b['end']];
             }
+            // Veröffentlichte Veranstaltungen derselben Person belegen die Zeit auch ohne Anmeldungen
+            array_push($busy, ...Event::busyTimes((int) $eventType['user_id'], $from, $until));
         }
         return Slots::calculate($eventType, $window, $busy, $booked, $now, tz());
     }
@@ -101,7 +103,9 @@ final class Booking
     {
         $pdo = Db::pdo();
         $end = $start + (int) $eventType['duration'] * 60;
+        // inTransaction() erkennt ein per exec() gestartetes BEGIN nicht (PHP 8.3), daher eigener Merker
         $pdo->exec('BEGIN IMMEDIATE');
+        $open = true;
         try {
             $free = self::freeSlots($eventType, [$start, $end]);
             if (!isset($free[$start])) {
@@ -121,8 +125,9 @@ final class Booking
                 'created' => time(),
             ]);
             $pdo->exec('COMMIT');
+            $open = false;
         } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
+            if ($open) {
                 $pdo->exec('ROLLBACK');
             }
             throw $e;
@@ -166,7 +171,8 @@ final class Booking
             && (int) $booking['start'] - (int) $eventType['cancel_hours'] * 3600 > time();
     }
 
-    public static function cancel(array $booking, array $eventType, bool $byAdmin, bool $notifyCustomer = true): void
+    /** @param string $mailKind leer = 'cancel' bzw. 'cancel_admin'; 'event_cancelled' = ganze Veranstaltung abgesagt */
+    public static function cancel(array $booking, array $eventType, bool $byAdmin, bool $notifyCustomer = true, string $mailKind = ''): void
     {
         Db::update('bookings', (int) $booking['id'], ['status' => 'cancelled', 'cancelled' => time()]);
         $url = trim((string) $eventType['calendar_url']);
@@ -180,7 +186,7 @@ final class Booking
             }
         }
         $booking = Db::one('SELECT * FROM bookings WHERE id = ?', [(int) $booking['id']]);
-        self::sendMails($booking, $eventType, $byAdmin ? 'cancel_admin' : 'cancel', $notifyCustomer);
+        self::sendMails($booking, $eventType, $mailKind !== '' ? $mailKind : ($byAdmin ? 'cancel_admin' : 'cancel'), $notifyCustomer);
     }
 
     public static function cancelUrl(array $booking): string
@@ -222,11 +228,68 @@ final class Booking
 
     private static function cancelNote(array $booking, array $eventType): string
     {
+        $isEvent = ($eventType['kind'] ?? 'appointment') === 'event';
         if ((int) $eventType['cancel_hours'] < 0) {
-            return 'Falls Sie den Termin nicht wahrnehmen können, melden Sie sich bitte bei uns.';
+            return $isEvent ? 'Falls Sie nicht teilnehmen können, melden Sie sich bitte bei uns.' : 'Falls Sie den Termin nicht wahrnehmen können, melden Sie sich bitte bei uns.';
         }
         $deadline = (int) $eventType['cancel_hours'] > 0 ? ' (bis ' . (int) $eventType['cancel_hours'] . ' Stunden vor Beginn)' : '';
-        return "Termin absagen$deadline:\n" . self::cancelUrl($booking);
+        return ($isEvent ? 'Sie können doch nicht kommen? Teilnahme absagen' : 'Termin absagen') . "$deadline:\n" . self::cancelUrl($booking);
+    }
+
+    /**
+     * Mails zu Veranstaltungen (Anmeldung, Storno, Absage der ganzen Veranstaltung).
+     * @param list<string> $notification
+     * @return list<array{0:string,1:string,2:string,3:array,4:?string}>
+     */
+    private static function eventMails(array $booking, array $eventType, string $kind, bool $notifyCustomer, array $notification, string $greeting): array
+    {
+        $event = Event::load((int) $eventType['id']) ?? [];
+        $n = max(1, (int) ($booking['persons'] ?? 1));
+        $personsText = $n . ($n === 1 ? ' Person' : ' Personen');
+        $price = (int) ($event['price_cents'] ?? 0);
+        $head = $eventType['title'] . "\n" . slot_text((int) $booking['start'], (int) $booking['end'])
+            . (!empty($event['doors_open']) ? "\nEinlass: " . timeOfDay((int) $event['doors_open']) . ' Uhr' : '')
+            . (trim((string) $eventType['location']) !== '' ? "\nOrt: " . $eventType['location'] : '')
+            . "\nPersonen: $n"
+            . ($price > 0 ? "\nPreis: " . Event::priceText($price) . ' pro Person' . ($n > 1 ? ', zusammen ' . Event::priceText($price * $n) : '') : '');
+        $venueNote = trim((string) ($event['venue_note'] ?? ''));
+        $mails = [];
+        if ($kind === 'new') {
+            $extra = trim((string) $eventType['confirmation']);
+            $mails[] = [$booking['email'], 'Anmeldebestätigung: ' . $eventType['title'],
+                "Guten Tag {$booking['name']},\n\nvielen Dank für Ihre Anmeldung. Wir freuen uns auf Sie:\n\n$head\n\n"
+                . ($venueNote !== '' ? "$venueNote\n\n" : '')
+                . "Ihre Angaben:\n" . self::answersText($booking) . "\n\n"
+                . ($extra !== '' ? $extra . "\n\n" : '')
+                . self::cancelNote($booking, $eventType) . $greeting,
+                [['name' => 'termin.ics', 'type' => 'text/calendar; charset=utf-8; method=PUBLISH', 'content' => self::icsForCustomer($booking, $eventType)]],
+                null];
+            $taken = Event::taken((int) $eventType['id']);
+            foreach ($notification as $to) {
+                $mails[] = [$to, 'Neue Anmeldung: ' . $eventType['title'] . ' – ' . $booking['name'] . " ($personsText)",
+                    "Neue Online-Anmeldung:\n\n$head\n\n" . self::answersText($booking)
+                    . "\n\nBelegt: $taken von " . (int) ($event['capacity'] ?? 0) . ' Plätzen', [], $booking['email']];
+            }
+            return $mails;
+        }
+        if ($notifyCustomer) {
+            [$subject, $sentence] = match ($kind) {
+                'event_cancelled' => ['Abgesagt: ', 'leider müssen wir die folgende Veranstaltung absagen. Ihre Anmeldung ist damit hinfällig. Wir bitten um Ihr Verständnis.'],
+                'cancel_admin' => ['Anmeldung storniert: ', 'Ihre Anmeldung zu folgender Veranstaltung wurde von uns storniert:'],
+                default => ['Anmeldung storniert: ', 'Ihre Anmeldung zu folgender Veranstaltung wurde wie gewünscht storniert:'],
+            };
+            $mails[] = [$booking['email'], $subject . $eventType['title'],
+                "Guten Tag {$booking['name']},\n\n$sentence\n\n$head" . $greeting,
+                [['name' => 'absage.ics', 'type' => 'text/calendar; charset=utf-8; method=CANCEL', 'content' => self::icsForCustomer($booking, $eventType, true)]],
+                null];
+        }
+        if ($kind === 'cancel') {
+            foreach ($notification as $to) {
+                $mails[] = [$to, 'Absage: ' . $eventType['title'] . ' – ' . $booking['name'] . " ($personsText)",
+                    "{$booking['name']} hat die Anmeldung online storniert:\n\n$head\n\n" . self::answersText($booking), [], $booking['email']];
+            }
+        }
+        return $mails;
     }
 
     /**
@@ -246,7 +309,7 @@ final class Booking
         return array_values($to);
     }
 
-    /** @param 'new'|'cancel'|'cancel_admin' $kind */
+    /** @param 'new'|'cancel'|'cancel_admin'|'event_cancelled' $kind */
     public static function sendMails(array $booking, array $eventType, string $kind, bool $notifyCustomer = true): void
     {
         $company = setting('company', 'Ihr Team');
@@ -258,7 +321,9 @@ final class Booking
         $notification = self::notificationRecipients($eventType, $user ? (string) $user['email'] : '');
 
         $mails = [];
-        if ($kind === 'new') {
+        if (($eventType['kind'] ?? 'appointment') === 'event') {
+            $mails = self::eventMails($booking, $eventType, $kind, $notifyCustomer, $notification, $greeting);
+        } elseif ($kind === 'new') {
             $extra = trim((string) $eventType['confirmation']);
             $mails[] = [$booking['email'], 'Terminbestätigung: ' . $eventType['title'],
                 "Guten Tag {$booking['name']},\n\nvielen Dank für Ihre Buchung. Ihr Termin:\n\n{$eventType['title']}\n$appointment$location\n\n"

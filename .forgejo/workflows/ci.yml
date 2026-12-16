@@ -82,6 +82,8 @@ jobs:
           fi
           # Beispiel-Aktion „demo“ anlegen, falls noch nicht vorhanden
           php "$TARGET/bin/demo.php" "http://staging-planbar-caldav:5232/buchung/termine/"
+          # Beispiel-Veranstaltung „demo-veranstaltung“ (wird in die Zukunft verschoben, wenn sie vorbei ist)
+          php "$TARGET/bin/demo-event.php"
           chown -R 33:33 "$TARGET" # www-data
       - name: Seiten antworten
         env:
@@ -89,10 +91,10 @@ jobs:
         run: |
           [ -n "$CI_HOST" ] || { echo "::error::Forgejo-Variable CI_HOST fehlt (Adresse des CI-Servers, unter Einstellungen → Actions → Variablen)"; exit 1; }
           B="http://$CI_HOST:8096"
-          for page in / /demo /admin/ /planer/ /assets/style.css /assets/admin.css /assets/admin.js /assets/booking.js; do
+          for page in / /demo /demo-veranstaltung /api/events.php /admin/ /planer/ /assets/style.css /assets/admin.css /assets/admin.js /assets/booking.js; do
             curl -fsS -o /dev/null -w "%{http_code} $page\n" "$B$page"
           done
-          for page in /gibt-es-nicht /storno.php?t=ungueltig /src/bootstrap.php /config.php /config.php.v1; do
+          for page in /gibt-es-nicht /storno.php?t=ungueltig /src/bootstrap.php /config.php /config.php.v1 /image.php?n=../config.php; do
             code=$(curl -s -o /dev/null -w "%{http_code}" "$B$page")
             echo "$code $page"
             [ "$code" = 404 ] || [ "$code" = 403 ] || exit 1
@@ -102,4 +104,9 @@ jobs:
             --data-urlencode "f[1]=Mietergespräch und Bestandsaufnahme der Wohnung")
           echo "$html" | grep -q 'Termin wählen' || { echo "Terminauswahl nicht erreicht"; exit 1; }
           echo "$html" | grep -q 'nicht geladen werden' && { echo "Kalender nicht erreichbar"; exit 1; }
+          # Veranstaltungen: öffentliche Liste und Anmeldeseite
+          curl -fsS "$B/api/events.php" | grep -q '"slug": "demo-veranstaltung"' || { echo "Demo-Veranstaltung fehlt in /api/events.php"; exit 1; }
+          curl -fsS "$B/demo-veranstaltung" | grep -q '<h2>Anmeldung</h2>' || { echo "Anmeldeformular der Demo-Veranstaltung fehlt"; exit 1; }
+          curl -fsS -D - -o /dev/null "$B/api/events.php" | grep -qi '^access-control-allow-origin: \*' || { echo "CORS-Header fehlt"; exit 1; }
           echo "Online: $B/demo"
+          echo "Veranstaltung: $B/demo-veranstaltung · Liste: $B/api/events.php"

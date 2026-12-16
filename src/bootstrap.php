@@ -21,6 +21,7 @@ require __DIR__ . '/Slots.php';
 require __DIR__ . '/Fields.php';
 require __DIR__ . '/Mailer.php';
 require __DIR__ . '/Booking.php';
+require __DIR__ . '/Event.php';
 require __DIR__ . '/User.php';
 require __DIR__ . '/Auth.php';
 require __DIR__ . '/Templates.php';

@@ -19,13 +19,18 @@ if (!$booking || !$eventType) {
     exit;
 }
 
-$details = '<dl class="uebersicht"><dt>Anliegen</dt><dd>' . e($eventType['title']) . '</dd>'
+$isEvent = ($eventType['kind'] ?? 'appointment') === 'event';
+$w = $isEvent
+    ? ['subject' => 'Veranstaltung', 'what' => 'Teilnahme', 'yours' => 'Ihre Teilnahme', 'new' => 'Zur Veranstaltung']
+    : ['subject' => 'Anliegen', 'what' => 'Termin', 'yours' => 'Ihr Termin', 'new' => 'Neuen Termin buchen'];
+$details = '<dl class="uebersicht"><dt>' . $w['subject'] . '</dt><dd>' . e($eventType['title']) . '</dd>'
     . '<dt>Termin</dt><dd>' . e(slot_text((int) $booking['start'], (int) $booking['end'])) . '</dd>'
+    . ($isEvent && (int) $booking['persons'] > 1 ? '<dt>Personen</dt><dd>' . (int) $booking['persons'] . '</dd>' : '')
     . '<dt>Name</dt><dd>' . e($booking['name']) . '</dd></dl>';
-$new = (int) $eventType['active'] === 1 ? '<div class="aktionen links"><a class="knopf" href="' . e(event_type_url($eventType)) . '">Neuen Termin buchen</a></div>' : '';
+$new = (int) $eventType['active'] === 1 ? '<div class="aktionen links"><a class="knopf" href="' . e(event_type_url($eventType)) . '">' . $w['new'] . '</a></div>' : '';
 
 if ($booking['status'] !== 'confirmed') {
-    page('Termin abgesagt', '<h1>Dieser Termin ist bereits abgesagt</h1>' . $details . $new);
+    page($w['what'] . ' abgesagt', '<h1>' . ($isEvent ? 'Diese Anmeldung ist bereits storniert' : 'Dieser Termin ist bereits abgesagt') . '</h1>' . $details . $new);
     exit;
 }
 
@@ -37,12 +42,12 @@ if (!Booking::cancelPossible($booking, $eventType)) {
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['confirm'] ?? '') === '1') {
     Booking::cancel($booking, $eventType, false);
-    page('Termin abgesagt', '<div class="erfolg-symbol" aria-hidden="true">✓</div><h1>Ihr Termin wurde abgesagt</h1>' . $details
+    page($w['what'] . ' abgesagt', '<div class="erfolg-symbol" aria-hidden="true">✓</div><h1>' . $w['yours'] . ' wurde abgesagt</h1>' . $details
         . '<p>Sie erhalten eine Bestätigung per E-Mail.</p>' . $new);
     exit;
 }
 
-page('Termin absagen', '<h1>Termin absagen</h1>' . $details
+page($w['what'] . ' absagen', '<h1>' . $w['what'] . ' absagen</h1>' . $details
     . '<form method="post" action="storno.php"><input type="hidden" name="t" value="' . e($token) . '">'
     . '<input type="hidden" name="confirm" value="1">'
-    . '<div class="aktionen links"><button type="submit" class="knopf gefahr">Termin verbindlich absagen</button></div></form>');
+    . '<div class="aktionen links"><button type="submit" class="knopf gefahr">' . $w['what'] . ' verbindlich absagen</button></div></form>');
