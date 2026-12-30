@@ -1,12 +1,19 @@
 # Konzept: Bezahlte Veranstaltungen mit Stripe und Rechnung aus sevDesk
 
-Stand: 30.12.2026 · Status: Konzept, noch nicht umgesetzt · Grundlage: PlanBar 2 mit Veranstaltungen (Schema-Version 6)
+Stand: 30.12.2026 · Status: Konzept mit Entscheidungen des Betreibers, Umsetzung steht aus · Grundlage: PlanBar 2 mit Veranstaltungen (Schema-Version 6)
 
 ## Ziel
 
 Ein Interessent meldet sich über die Webseite zu einer kostenpflichtigen Veranstaltung an und bezahlt direkt per Stripe. Danach bekommt er automatisch eine Rechnung aus dem sevDesk-Konto des Betreibers, die dort schon als bezahlt verbucht ist. Kostenlose Veranstaltungen und Termine laufen weiter wie bisher.
 
 Das Ganze ist ein **Zusatzmodul**: Ohne Stripe-Schlüssel bleibt PlanBar genau wie heute. Der sevDesk-Teil lässt sich zusätzlich abschalten. Dann gibt es Zahlung ohne automatische Rechnung.
+
+**Entscheidungen (30.12.2026):**
+- **Nur online bezahlen.** Ist das Modul aktiv, gilt für jede Veranstaltung mit Preis: Anmeldung nur mit Zahlung, keine Zahlung vor Ort.
+- **Zahlarten:** alle, die im Stripe-Dashboard aktiviert sind. PlanBar gibt keine Liste vor (`payment_method_types` bleibt weg), Stripe zeigt je Kunde die passenden an.
+- **Rechnung** direkt nach erfolgter Zahlung, per Mail aus sevDesk.
+- **Storno:** kostenfrei bis zum Vortag (23:59 Uhr), online über den Link in der Bestätigungsmail, mit voller Erstattung. Danach ist keine kostenfreie Absage mehr möglich, der Link zeigt dann die abgelaufene Frist. Die Frist „bis zum Vortag“ gibt es schon unabhängig vom Modul.
+- Dadurch gehört die **Erstattung mit Stornorechnung** (bisher Stufe 2) zur ersten Ausbaustufe.
 
 ## Ergebnis in Kürze
 
@@ -16,7 +23,7 @@ Das geht mit der vorhandenen API von Stripe und sevDesk. Einen fertigen Baustein
 - **sevDesk** erstellt die Rechnung über die REST-API: Kontakt anlegen, Rechnung als Entwurf speichern, per E-Mail versenden, als bezahlt verbuchen. Die Aufrufe zum Anlegen von Kontakt und Rechnungsentwurf sind in einem anderen Projekt schon gegen ein echtes Konto erprobt (siehe Abschnitt 3).
 - Beides geht ohne Bibliotheken, mit reinem HTTP über `curl` und `hash_hmac`. Das passt zu PlanBar (kein Composer).
 
-Geschätzter Aufwand: Stufe 1 (Zahlung, Rechnung, Tests, Staging) etwa 4 Tage, Stufe 2 (Absage mit Erstattung und Stornorechnung) etwa 2 Tage.
+Geschätzter Aufwand: etwa 6 Tage für Zahlung, Rechnung, Erstattung mit Stornorechnung, Tests und Staging.
 
 Verworfen:
 
@@ -55,7 +62,11 @@ Webseite ──„Jetzt anmelden“──▶ Anmeldeseite (Personen, Rechnungsan
    - `success_url=<base_url>/<adresse>?paid={CHECKOUT_SESSION_ID}` und `cancel_url` zurück zur Anmeldeseite
 
    PlanBar speichert die Sitzungs-ID und leitet mit `303` auf `session.url` weiter. Schlägt das Anlegen fehl, wird die Buchung sofort wieder freigegeben, und die Seite zeigt eine verständliche Meldung.
-4. **Zahlung bei Stripe.** Die Zahlarten werden im Stripe-Dashboard gewählt. Für den Anfang nur sofort bestätigte Zahlarten aktivieren (Karte, Apple Pay, Google Pay). Verzögerte Zahlarten wie SEPA-Lastschrift melden „bezahlt“ erst Tage später (`checkout.session.async_payment_succeeded` bzw. `…_failed`). Das Konzept berücksichtigt sie, eingeschaltet werden sie aber erst bei Bedarf.
+4. **Zahlung bei Stripe.** Aktiviert sind Karte, Apple Pay, Google Pay, Link, PayPal, Klarna, Amazon Pay, Billie, BLIK und TWINT. Stripe zeigt davon nur, was zu Betrag, Währung und Kunde passt:
+   - **BLIK** gibt es nur in Złoty und **TWINT** nur in Franken. Bei Preisen in Euro erscheinen beide nicht.
+   - **Billie** (Kauf auf Rechnung für Firmen) erscheint nur für Geschäftskunden mit Firmenangabe.
+
+   Meldet eine Zahlart „bezahlt“ erst später, bleibt die Sitzung bei `payment_status=unpaid`. Dann gilt die Buchung als reserviert, bis `checkout.session.async_payment_succeeded` bzw. `…_failed` kommt. Welche der aktivierten Zahlarten das betrifft, wird an einer Testsitzung geprüft (Abschnitt 9). Solange eine solche Zahlung offen ist, bleibt der Platz belegt, auch über die 30 Minuten hinaus.
 5. **Webhook** `POST /api/stripe-webhook.php`:
    - Signatur prüfen: Kopfzeile `Stripe-Signature` (`t=…,v1=…`), HMAC-SHA256 über `t + "." + roher Body` mit dem `whsec_`-Geheimnis, höchstens 5 Minuten Abweichung, Vergleich mit `hash_equals`.
    - `checkout.session.completed` mit `payment_status=paid`: Buchung von `pending_payment` auf `confirmed` setzen, `Booking::sendMails($booking, $eventType, 'new')` wie bei kostenlosen Veranstaltungen, Rechnungsauftrag anlegen.
@@ -109,10 +120,10 @@ Diese Punkte sind in einem anderen Projekt gegen ein echtes sevDesk-Konto belegt
 
 Dort ebenfalls noch **nicht** gegen das echte Konto geprüft: der Weg vom Entwurf zur versendeten und bezahlten Rechnung (`sendViaEmail`, `sendBy`, `bookAmount`). Siehe Abschnitt 9.
 
-## 4. Absage und Erstattung (Stufe 2)
+## 4. Absage und Erstattung
 
-- **Absage durch den Kunden** über den vorhandenen Link `storno.php?t=…`. Ob und wie viel erstattet wird, legt die Veranstaltung fest: neue Felder für Frist und Erstattungsanteil, als Vorgabe in den Einstellungen und je Veranstaltung änderbar.
-- **Erstattung** über `POST /v1/refunds` mit `payment_intent` (Teilbetrag möglich), ausgelöst aus `Booking::cancel()` oder von Hand im Stripe-Dashboard. Stripe behält seine Gebühr dabei ein.
+- **Absage durch den Kunden** über den vorhandenen Link `storno.php?t=…` in der Bestätigungsmail, solange die Frist der Veranstaltung läuft. Für SweetHome-Veranstaltungen ist das „bis zum Vortag (23:59 Uhr)“. Innerhalb der Frist wird voll erstattet, danach ist online keine Absage mehr möglich. Absagen nach der Frist (aus Kulanz) macht der Mitarbeiter im Terminplaner und entscheidet dort, ob erstattet wird.
+- **Erstattung** über `POST /v1/refunds` mit `payment_intent` (Teilbetrag möglich), ausgelöst aus `Booking::cancel()` oder von Hand im Stripe-Dashboard. Stripe behält seine Gebühr dabei ein. Bei kostenfreien Absagen trägt also der Betreiber die Gebühr.
 - **Webhook** `refund.created` bzw. `charge.refunded`: Zur ursprünglichen Rechnung entsteht in sevDesk eine Stornorechnung bzw. Gutschrift. Die genauen Aufrufe dafür sind noch zu prüfen. Die Zahlung bekommt den Status `refunded`.
 - **Absage der ganzen Veranstaltung** (`Event::cancelEvent()`): Alle bezahlten Anmeldungen werden voll erstattet, die Teilnehmer bekommen die vorhandene Absagemail mit einem Hinweis auf die Erstattung.
 
@@ -120,7 +131,7 @@ Dort ebenfalls noch **nicht** gegen das echte Konto geprüft: der Weg vom Entwur
 
 Je Veranstaltung (Terminplaner, *Veranstaltung bearbeiten*):
 
-- Preis je Person (brutto, gibt es schon: `price_cents`), „Online bezahlen“ an oder aus (Standard an, sobald das Modul aktiv ist), in Stufe 2 Stornofrist und Erstattungsanteil.
+- Preis je Person (brutto, gibt es schon: `price_cents`) und die Frist für die Online-Absage (gibt es schon, inkl. „bis zum Vortag“). Ist das Modul aktiv, gilt Online-Zahlung für jede Veranstaltung mit Preis.
 
 Global (`.env` bzw. `config.php`, nie im Repo):
 
@@ -149,7 +160,6 @@ Die Nutzerverwaltung zeigt unter *Systemstatus*, ob das Modul aktiv ist und ob d
   - Rechnungsangaben: `company`, `vat_id`, `street`, `postal_code`, `city`, `country`
   - `sevdesk_contact`, `sevdesk_invoice`, `invoice_number`, `invoice_step`, `invoice_error`, `invoice_attempts`
 - Neue Tabelle `stripe_events` (Ereignis-ID, Typ, Zeit) gegen doppelte Verarbeitung.
-- Neue Spalte `events.online_payment` (0/1).
 
 Die öffentliche Liste `api/events.php` bleibt bei `"version": 1`: `price_cents` und `seats_free` gibt es schon. `seats_free` zählt künftig auch reservierte Plätze mit.
 
@@ -197,11 +207,12 @@ Mit Stripe-Testschlüssel bzw. einmal im echten sevDesk-Konto:
 
 ## 10. Entscheidungen
 
-- Zahlarten zum Start: nur Karte und Wallets (Empfehlung) oder auch SEPA und Klarna?
-- Rechnung sofort nach der Zahlung (Empfehlung) oder erst nach der Veranstaltung?
-- Stornoregeln: Frist und Erstattungsanteil als Vorgabe, je Veranstaltung änderbar?
-- Firmenkunden mit USt-IdNr. und E-Rechnung von Anfang an oder später?
-- Gibt es weiterhin kostenpflichtige Veranstaltungen **ohne** Online-Zahlung (Zahlung vor Ort bzw. auf Rechnung)? Dann bleibt der heutige Weg „Verbindlich anmelden“ je Veranstaltung wählbar.
+Getroffen (30.12.2026), siehe oben unter *Ziel*: Zahlarten wie im Stripe-Dashboard aktiviert, Rechnung direkt nach der Zahlung aus sevDesk, kostenfreie Online-Absage bis zum Vortag mit voller Erstattung, keine Zahlung vor Ort.
+
+Noch offen:
+- Firmenkunden mit USt-IdNr. und E-Rechnung von Anfang an oder später? Mit Billie kommen Firmenkunden ohnehin vor.
+- Steuersatz der Seminare (Steuerberatung)
+- Abgleich der Stripe-Auszahlungen in der Buchhaltung (Abschnitt 7)
 
 ## Quellen
 
