@@ -49,6 +49,20 @@ check('mehr als max_persons abgelehnt', $register(4, 'b@example.invalid'), 'Bitt
 check('2 weitere passen genau', $register(2, 'b@example.invalid'), 'ok');
 check('danach ausgebucht', $register(1, 'c@example.invalid'), 'Die Veranstaltung ist leider ausgebucht.');
 
+// Gästeliste (Terminplaner, druckfertig): nur bestätigte Anmeldungen der eigenen Veranstaltung
+require __DIR__ . '/../src/guest_list.php';
+$render = function (int $eventTypeId, int $userId): string {
+    ob_start();
+    guest_list_page($eventTypeId, $userId);
+    return (string) ob_get_clean();
+};
+$guestList = $render($id, $user);
+check('Gästeliste: Summe Anmeldungen und Personen', str_contains($guestList, '2 Anmeldungen · 5 Personen · 5 Plätze'), true);
+check('Gästeliste: Zusatzfrage als Spalte, Teilnehmer drin', [str_contains($guestList, '<th>Telefon</th>'), substr_count($guestList, 'Anna Muster')], [true, 2]);
+check('Gästeliste: druckbar ohne Inline-Skript', [str_contains($guestList, 'data-drucken'), str_contains($guestList, 'onclick')], [true, false]);
+$fremd = Db::insert('users', ['username' => 'x@example.invalid', 'name' => 'Fremd', 'email' => 'x@example.invalid', 'created' => time()]);
+check('Gästeliste: fremde Veranstaltung nicht sichtbar', str_contains($render($id, $fremd), 'Anna Muster'), false);
+
 $list = Event::publicList(time());
 check('öffentliche Liste: 1 Veranstaltung', count($list), 1);
 check('öffentliche Liste: 0 frei, Anmeldung zu', [$list[0]['seats_free'], $list[0]['registration_open']], [0, false]);

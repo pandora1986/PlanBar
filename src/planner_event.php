@@ -13,7 +13,7 @@ const EVENT_DEFAULTS = [
     'venue' => '', 'street' => '', 'postal_code' => '', 'city' => '', 'venue_note' => '', 'image' => '', 'agenda' => '', 'speakers' => '',
     'capacity' => 20, 'max_persons' => 2, 'price' => '0', 'price_note' => '',
 ];
-const CANCEL_OPTIONS = [-1 => 'nicht möglich', 0 => 'bis Beginn', 2 => 'bis 2 Std. vorher', 12 => 'bis 12 Std. vorher', 24 => 'bis 24 Std. vorher',
+const CANCEL_OPTIONS = [-1 => 'nicht möglich', Booking::CANCEL_DAY_BEFORE => 'bis zum Vortag (23:59 Uhr)', 0 => 'bis Beginn', 2 => 'bis 2 Std. vorher', 12 => 'bis 12 Std. vorher', 24 => 'bis 24 Std. vorher',
     48 => 'bis 48 Std. vorher', 72 => 'bis 3 Tage vorher', 168 => 'bis 1 Woche vorher'];
 
 /** Aktion + Veranstaltung als Formularwerte. */
@@ -253,7 +253,8 @@ function planner_event_page(?array $form = null): void
     $html = '<p><a href="?s=event_types">← Alle Aktionen</a></p><div class="titelzeile"><h1>' . e($title) . '</h1>';
     if ($id && !$form) {
         $html .= '<div class="knopfgruppe">' . ($w['status'] !== 'draft' ? '<a class="knopf" href="' . e(event_type_url($w)) . '" target="_blank" rel="noopener">Anmeldeseite öffnen ↗</a>' : '')
-            . '<a class="knopf" href="?s=bookings&amp;event_type=' . $id . '&amp;filter=all">Teilnehmer (' . $taken . ')</a></div>';
+            . '<a class="knopf" href="?s=bookings&amp;event_type=' . $id . '&amp;filter=all">Teilnehmer (' . $taken . ')</a>'
+            . '<a class="knopf" href="?s=guest_list&amp;event_type=' . $id . '" target="_blank" rel="noopener">Gästeliste drucken ↗</a></div>';
     }
     $html .= '</div>';
     if ($errors) {
