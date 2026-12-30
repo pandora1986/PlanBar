@@ -91,17 +91,17 @@ Je bestätigter, bezahlter Buchung ohne fertige Rechnung:
 2. **Rechnungsentwurf** `POST /Invoice/Factory/saveInvoice`:
    - Position „Teilnahme <Titel>, <Datum>“, Menge = Personen, Bruttopreis (`showNet=0`), Steuersatz aus der Konfiguration
    - `taxRule` = 1, `contactPerson` aus `GET /SevUser`, `paymentMethod` = Zahlungsart „Stripe/Online-Zahlung“ des Kontos
-   - Anschriftsblock `address`
-   - Leistungsdatum = Tag der Veranstaltung
-   - Fußtext „Bereits bezahlt per Stripe am <Datum>. Vielen Dank.“
+   - Anschriftsblock `address`, Anschrift am Kontakt mit der Kategorie **Rechnungsanschrift**. Die ID ist je Konto nachzuschlagen (`GET /Category?objectType=ContactAddress`), nicht fest einzutragen.
+   - Leistungsdatum (`deliveryDate`) = Rechnungsdatum. Den Veranstaltungstag nennt der Positionstext („Teilnahme <Titel> am <Datum>“). Eine Rechnung vom Typ `RE` mit Leistungsdatum *nach* dem Rechnungsdatum lehnt sevDesk ab („Use invoiceType AR instead“). Ob das steuerlich so passt oder eine Anzahlungsrechnung nötig ist, klärt die Steuerberatung (Abschnitt 7).
+   - Fußtext „Bereits bezahlt per Stripe am <Datum>. Vielen Dank.“ als HTML (`<br>` für Zeilenumbrüche, einfache `\n` fallen im PDF weg). sevDesk setzt selbst den Platzhalter `[%PAYPAL%]` davor. Im PDF erschien dabei nichts, das bleibt bei den ersten echten Rechnungen zu beobachten.
 
    Die zurückgegebene Rechnungs-ID wird **sofort** gespeichert. So entsteht bei einem Abbruch keine zweite Rechnung.
-3. **Versand** `POST /Invoice/{id}/sendViaEmail` mit `toEmail`, `subject`, `text`. Laut API-Beschreibung markiert das die Rechnung als versendet. Der Versand steht damit auch in sevDesk, und die Mail kommt mit dem sevDesk-Layout und PDF.
+3. **Versand** `POST /Invoice/{id}/sendViaEmail` mit `toEmail`, `subject`, `text`. Erst dabei vergibt sevDesk die Rechnungsnummer, und der Status wechselt von 100 auf 200 (`sendType` VM). Die Mail kommt mit dem sevDesk-Layout und PDF. Getestet am 30.12.2026.
 4. **Als bezahlt buchen** `PUT /Invoice/{id}/bookAmount`:
    - `amount` = Bruttobetrag, `date` = Zahltag, `type` = `FULL_PAYMENT`
    - `checkAccount` = Verrechnungskonto „Stripe“
 
-   Das Verrechnungskonto wird einmalig angelegt (`POST /CheckAccount/Factory/clearingAccount`, Typ offline). Auf einem solchen Konto legt sevDesk den Zahlungseingang selbst an, eine Banktransaktion ist nicht nötig. Die Rechnung hat danach den Status 1000 (bezahlt).
+   Das Verrechnungskonto „Stripe“ (Typ offline) ist im Konto angelegt, PlanBar legt es also nicht selbst an. `date` ist ein Unix-Zeitstempel. sevDesk legt den Zahlungseingang auf dem Konto selbst an, eine Banktransaktion ist nicht nötig. Die Rechnung hat danach den Status 1000 (bezahlt). Getestet am 30.12.2026.
 5. **Speichern:** Rechnungsnummer und Status an der Zahlung. Der Terminplaner zeigt sie in der Teilnehmerliste der Veranstaltung.
 
 **Fehler:** Schlägt ein Schritt fehl, setzt der nächste Lauf genau dort wieder an (Schritte `contact`, `draft`, `sent`, `booked`). Nach 5 Fehlversuchen oder 24 Stunden bekommt der Mitarbeiter, dem die Veranstaltung gehört, eine Mail. Die Zahlung bleibt davon unberührt, der Kunde ist angemeldet.
@@ -124,7 +124,10 @@ Dort ebenfalls noch **nicht** gegen das echte Konto geprüft: der Weg vom Entwur
 
 - **Absage durch den Kunden** über den vorhandenen Link `storno.php?t=…` in der Bestätigungsmail, solange die Frist der Veranstaltung läuft. Vorgesehen ist „bis zum Vortag (23:59 Uhr)“. Innerhalb der Frist wird voll erstattet, danach ist online keine Absage mehr möglich. Absagen nach der Frist (aus Kulanz) macht der Mitarbeiter im Terminplaner und entscheidet dort, ob erstattet wird.
 - **Erstattung** über `POST /v1/refunds` mit `payment_intent` (Teilbetrag möglich), ausgelöst aus `Booking::cancel()` oder von Hand im Stripe-Dashboard. Stripe behält seine Gebühr dabei ein. Bei kostenfreien Absagen trägt also der Betreiber die Gebühr.
-- **Webhook** `refund.created` bzw. `charge.refunded`: Zur ursprünglichen Rechnung entsteht in sevDesk eine Stornorechnung bzw. Gutschrift. Die genauen Aufrufe dafür sind noch zu prüfen. Die Zahlung bekommt den Status `refunded`.
+- **Webhook** `refund.created` bzw. `charge.refunded`: In sevDesk entsteht zur Rechnung eine Gutschrift. Die Zahlung bekommt den Status `refunded`. Ablauf, getestet am 30.12.2026:
+  1. `POST /Invoice/{id}/cancelInvoice`: Bei einer **bezahlten** Rechnung entsteht keine Stornorechnung, sondern eine Gutschrift (`CreditNote`, Nummer `GU-…`) als **Entwurf** (Status 100). Die Rechnung selbst bleibt auf „bezahlt“.
+  2. Gutschrift versenden: `POST /CreditNote/{id}/sendViaEmail` an den Kunden, oder nur als versendet markieren mit `PUT /CreditNote/{id}/sendBy` (`sendType` VPDF). Status 200.
+  3. Rückzahlung buchen: `PUT /CreditNote/{id}/bookAmount` mit **negativem** Betrag (`amount: -<brutto>`) auf das Konto „Stripe“. Status 1000, das Konto ist danach ausgeglichen. Mit positivem Betrag bucht sevDesk einen zweiten *Zahlungseingang* und setzt die Gutschrift auf 750 (teilbezahlt). Korrigieren lässt sich das mit `PUT /CreditNote/{id}/resetToOpen`, das die Buchung wieder entfernt.
 - **Absage der ganzen Veranstaltung** (`Event::cancelEvent()`): Alle bezahlten Anmeldungen werden voll erstattet, die Teilnehmer bekommen die vorhandene Absagemail mit einem Hinweis auf die Erstattung.
 
 ## 5. Einstellungen
@@ -199,11 +202,16 @@ Die öffentliche Liste `api/events.php` bleibt bei `"version": 1`: `price_cents`
 
 Mit Stripe-Testschlüssel bzw. einmal im echten sevDesk-Konto:
 
-1. Vergibt `sendViaEmail` die Rechnungsnummer und setzt den Status auf 200?
-2. `bookAmount`: Format von `date` (laut API eine Zahl, vermutlich Unix-Zeit) und Wirkung auf einem Verrechnungskonto
-3. Feld für das Leistungsdatum an der Rechnung (`deliveryDate`)
-4. Aufrufe für Stornorechnung und Gutschrift (Stufe 2)
-5. Stripe: genaue Feldnamen von `price_data` und `customer_details` an einer echten Testsitzung
+Erledigt mit der Testrechnung vom 30.12.2026 (RE-261230-121 über 2,00 €, Gutschrift GU-261230-2):
+- `sendViaEmail` vergibt die Nummer und setzt Status 200.
+- `bookAmount` nimmt einen Unix-Zeitstempel und bucht auf dem Verrechnungskonto ohne Banktransaktion.
+- `deliveryDate` darf nicht nach dem Rechnungsdatum liegen.
+- Storno einer bezahlten Rechnung über Gutschrift mit negativer Rückbuchung, siehe Abschnitt 4.
+- `GET /Invoice/{id}/getPdf` liefert entgegen der Spezifikation direkt das PDF, kein JSON.
+
+Noch offen:
+1. Stripe: genaue Feldnamen von `price_data` und `customer_details` und welche der aktivierten Zahlarten verzögert bestätigen, an einer Testsitzung im Testmodus
+2. Mail der Gutschrift an den Kunden (`CreditNote/sendViaEmail`) einmal ansehen
 
 ## 10. Entscheidungen
 
