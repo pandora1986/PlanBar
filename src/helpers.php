@@ -235,7 +235,8 @@ function security_header(bool $admin): void
         $ancestors = '*';
     }
     header("Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; "
-        . "script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors $ancestors");
+        // Anmeldung mit Online-Zahlung: Nach dem Absenden leitet PlanBar zur Zahlseite von Stripe weiter (form-action gilt auch für die Weiterleitung)
+        . "script-src 'self'; form-action 'self'" . ($admin ? '' : ' https://checkout.stripe.com') . "; base-uri 'none'; frame-ancestors $ancestors");
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: same-origin');
 }

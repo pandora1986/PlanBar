@@ -43,9 +43,16 @@ if (!Booking::cancelPossible($booking, $eventType)) {
     exit;
 }
 
+$payment = Payments::forBooking((int) $booking['id']);
+$paid = $payment && $payment['status'] === 'paid';
+
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['confirm'] ?? '') === '1') {
     Booking::cancel($booking, $eventType, false);
+    $payment = $paid ? Payments::forBooking((int) $booking['id']) : null;
     page($w['what'] . ' abgesagt', '<div class="erfolg-symbol" aria-hidden="true">✓</div><h1>' . $w['yours'] . ' wurde abgesagt</h1>' . $details
+        . ($payment ? ($payment['status'] === 'refunded'
+            ? '<p>Den Betrag von ' . e(Event::priceText((int) $payment['refund_cents'])) . ' erstatten wir auf Ihr ursprüngliches Zahlungsmittel. Das kann einige Tage dauern.</p>'
+            : '<p>Die Erstattung konnte nicht automatisch ausgelöst werden. Wir kümmern uns darum und melden uns bei Ihnen.</p>') : '')
         . '<p>Sie erhalten eine Bestätigung per E-Mail.</p>' . $new);
     exit;
 }
@@ -53,4 +60,5 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['confirm'] ?? ''
 page($w['what'] . ' absagen', '<h1>' . $w['what'] . ' absagen</h1>' . $details
     . '<form method="post" action="storno.php"><input type="hidden" name="t" value="' . e($token) . '">'
     . '<input type="hidden" name="confirm" value="1">'
+    . ($paid ? '<p>Der bezahlte Betrag von ' . e(Event::priceText((int) $payment['amount_cents'])) . ' wird vollständig erstattet.</p>' : '')
     . '<div class="aktionen links"><button type="submit" class="knopf gefahr">' . $w['what'] . ' verbindlich absagen</button></div></form>');

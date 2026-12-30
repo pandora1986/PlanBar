@@ -22,5 +22,24 @@ services:
     volumes:
       - data:/var/www/app/var
 
+  # Hintergrundlauf der Online-Zahlung (Abgleich mit Stripe, Rechnungen in sevDesk), jede Minute
+  worker:
+    image: planbar:latest
+    pull_policy: never # Image entsteht beim Bauen von app/planbar
+    restart: unless-stopped
+    depends_on:
+      - planbar
+    user: www-data
+    env_file:
+      - path: ./.env
+        required: true
+    environment:
+      TZ: ${PB_TIMEZONE:-Europe/Berlin}
+    command: ["sh", "-c", "while true; do php bin/worker.php; sleep 60; done"]
+    healthcheck:
+      disable: true
+    volumes:
+      - data:/var/www/app/var
+
 volumes:
   data:

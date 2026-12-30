@@ -40,6 +40,13 @@ return [
     ],
     // Mehrere Adressen durch Komma oder Leerzeichen trennen
     'embed_allowed' => array_values(array_filter(preg_split('/[\s,]+/', $env('PB_EMBED_ALLOWED')) ?: [])),
+    // Online-Zahlung und Rechnung. Normalerweise leer: Die Schlüssel werden in der Nutzerverwaltung hinterlegt.
+    // Hier gesetzt haben sie Vorrang und sind in der Oberfläche gesperrt.
+    'payments' => [
+        'stripe_key' => $env('PB_STRIPE_SECRET_KEY'),
+        'stripe_webhook_secret' => $env('PB_STRIPE_WEBHOOK_SECRET'),
+        'sevdesk_token' => $env('PB_SEVDESK_TOKEN'),
+    ],
     // Vorgaben für die Einstellungen der Nutzerverwaltung. Was dort gespeichert wird, hat Vorrang.
     'presets' => [
         'company' => $env('PB_COMPANY'),

@@ -27,6 +27,31 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # Hintergrundlauf der Online-Zahlung (Abgleich mit Stripe, Rechnungen in sevDesk), jede Minute. Ohne Zahlungsmodul tut er nichts.
+  worker:
+    image: planbar:latest
+    container_name: planbar-worker
+    pull_policy: never # Image entsteht beim Bauen von app/planbar
+    restart: unless-stopped
+    depends_on:
+      - app
+    user: www-data
+    env_file:
+      - path: ./.env
+        required: true
+    environment:
+      TZ: ${PB_TIMEZONE:-Europe/Berlin}
+    command: ["sh", "-c", "while true; do php bin/worker.php; sleep 60; done"]
+    healthcheck:
+      disable: true
+    volumes:
+      - data:/var/www/app/var
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
 volumes:
   data:
     name: planbar-data

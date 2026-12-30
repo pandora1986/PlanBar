@@ -183,10 +183,14 @@ final class Booking
         return $booking['status'] === 'confirmed' && $deadline !== null && $deadline > ($now ?? time());
     }
 
-    /** @param string $mailKind leer = 'cancel' bzw. 'cancel_admin'; 'event_cancelled' = ganze Veranstaltung abgesagt */
-    public static function cancel(array $booking, array $eventType, bool $byAdmin, bool $notifyCustomer = true, string $mailKind = ''): void
+    /**
+     * @param string $mailKind leer = 'cancel' bzw. 'cancel_admin'; 'event_cancelled' = ganze Veranstaltung abgesagt
+     * @param bool $refund bei bezahlter Anmeldung (Online-Zahlung) den vollen Betrag erstatten
+     */
+    public static function cancel(array $booking, array $eventType, bool $byAdmin, bool $notifyCustomer = true, string $mailKind = '', bool $refund = true): void
     {
         Db::update('bookings', (int) $booking['id'], ['status' => 'cancelled', 'cancelled' => time()]);
+        Payments::onCancel($booking, $refund);
         $url = trim((string) $eventType['calendar_url']);
         if ($url !== '' && $booking['calendar_status'] !== 'off') {
             try {
@@ -273,8 +277,10 @@ final class Booking
         $mails = [];
         if ($kind === 'new') {
             $extra = trim((string) $eventType['confirmation']);
+            $paid = Payments::mailNote($booking, 'new');
             $mails[] = [$booking['email'], 'Anmeldebestätigung: ' . $eventType['title'],
                 "Guten Tag {$booking['name']},\n\nvielen Dank für Ihre Anmeldung. Wir freuen uns auf Sie:\n\n$head\n\n"
+                . ($paid !== '' ? "$paid\n\n" : '')
                 . ($venueNote !== '' ? "$venueNote\n\n" : '')
                 . "Ihre Angaben:\n" . self::answersText($booking) . "\n\n"
                 . ($extra !== '' ? $extra . "\n\n" : '')
@@ -285,7 +291,7 @@ final class Booking
             foreach ($notification as $to) {
                 $mails[] = [$to, 'Neue Anmeldung: ' . $eventType['title'] . ' – ' . $booking['name'] . " ($personsText)",
                     "Neue Online-Anmeldung:\n\n$head\n\n" . self::answersText($booking)
-                    . "\n\nBelegt: $taken von " . (int) ($event['capacity'] ?? 0) . ' Plätzen', [], $booking['email']];
+                    . "\n\nBelegt: $taken von " . (int) ($event['capacity'] ?? 0) . ' Plätzen' . ($paid !== '' ? "\n$paid" : ''), [], $booking['email']];
             }
             return $mails;
         }
@@ -295,8 +301,9 @@ final class Booking
                 'cancel_admin' => ['Anmeldung storniert: ', 'Ihre Anmeldung zu folgender Veranstaltung wurde von uns storniert:'],
                 default => ['Anmeldung storniert: ', 'Ihre Anmeldung zu folgender Veranstaltung wurde wie gewünscht storniert:'],
             };
+            $refundNote = Payments::mailNote($booking, $kind);
             $mails[] = [$booking['email'], $subject . $eventType['title'],
-                "Guten Tag {$booking['name']},\n\n$sentence\n\n$head" . $greeting,
+                "Guten Tag {$booking['name']},\n\n$sentence\n\n$head" . ($refundNote !== '' ? "\n\n$refundNote" : '') . $greeting,
                 [['name' => 'absage.ics', 'type' => 'text/calendar; charset=utf-8; method=CANCEL', 'content' => self::icsForCustomer($booking, $eventType, true)]],
                 null];
         }

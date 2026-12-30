@@ -44,7 +44,7 @@ Terminplaner und Nutzerverwaltung lassen sich in andere Seiten einbetten, z. B. 
   - Die Schriften liegen unter `public/assets/fonts/` und werden vom eigenen Server geladen (keine Google-Fonts-Anfragen). Lizenz: SIL Open Font License 1.1, die Lizenztexte liegen daneben.
 - **Veranstaltungen** (Seminare, Infoabende, Workshops): eine Aktion mit festem Termin und Platzkontingent, angelegt im Terminplaner über *+ Neue Veranstaltung*.
   - Inhalte: Titel, Untertitel, Art, Kurztext für Übersichten, Beschreibung, Zielgruppe, Bild (Upload, JPEG/PNG/WebP bis 4 MB, gespeichert unter `var/images/`), Ablauf (`19:00 Begrüßung` je Zeile), Referenten (`Name | Rolle` je Zeile), Ort mit Anfahrtshinweis, Einlass.
-  - Plätze, Personen je Anmeldung, Preis pro Person (nur Anzeige, Online-Zahlung gibt es noch nicht), Anmeldeschluss, Frist für die Online-Absage (auch „bis zum Vortag“, also bis 23:59 Uhr am Tag vor der Veranstaltung), Zusatzfragen wie bei Aktionen. Teilnehmer sagen über den Link in der Bestätigungsmail selbst ab; nach Ablauf der Frist zeigt die Seite, bis wann es möglich war.
+  - Plätze, Personen je Anmeldung, Preis pro Person (mit eingerichteter Online-Zahlung nur mit Zahlung, siehe *Online-Zahlung und Rechnung*), Anmeldeschluss, Frist für die Online-Absage (auch „bis zum Vortag“, also bis 23:59 Uhr am Tag vor der Veranstaltung), Zusatzfragen wie bei Aktionen. Teilnehmer sagen über den Link in der Bestätigungsmail selbst ab; nach Ablauf der Frist zeigt die Seite, bis wann es möglich war.
   - Sichtbarkeit *Entwurf* oder *Veröffentlicht*. **Veranstaltung absagen** storniert alle Anmeldungen und informiert die Teilnehmer per E-Mail; die Seite zeigt danach „abgesagt“.
   - Öffentliche Seite `/<adresse>`: Infos, Anmeldeformular mit Personenzahl, Prüfen, Bestätigung. Plätze werden unter Datenbanksperre gezählt, damit nicht überbucht wird.
   - Kalender: Für Veranstaltungen wird kein CalDAV-Kalender abgefragt oder beschrieben. Eine veröffentlichte Veranstaltung belegt aber die Zeit in den anderen Aktionen derselben Person (wie Buchungen, siehe `block_other_event_types`). Termine blockieren umgekehrt keine Veranstaltung.
@@ -58,9 +58,11 @@ Terminplaner und Nutzerverwaltung lassen sich in andere Seiten einbetten, z. B. 
 ```
 config.example.php   Vorlage für config.php (Webhosting; Zugangsdaten, nie im Repo)
 docker-compose.yml   Schnellstart mit Docker (Port 8080)
-public/              Webroot: index.php (Buchung), storno.php, image.php (Veranstaltungsbilder), api/events.php, planer/, admin/, assets/
-src/                 Code (Db, CalDav, Ical, Slots, Fields, Mailer, Booking, Event, User, Auth, Templates, view, helpers, guest_list)
-bin/                 admin-hash.php (Passwort-Hash), demo.php (Beispiel-Aktion), demo-event.php (Beispiel-Veranstaltung), backup.php (SQLite-Sicherung)
+public/              Webroot: index.php (Buchung), storno.php, image.php (Veranstaltungsbilder), api/events.php, api/stripe-webhook.php, planer/, admin/, assets/
+src/                 Code (Db, CalDav, Ical, Slots, Fields, Mailer, Booking, Event, User, Auth, Templates, view, helpers, guest_list;
+                     Online-Zahlung: Payments, Stripe, Sevdesk, Http, admin_payments)
+bin/                 admin-hash.php (Passwort-Hash), demo.php (Beispiel-Aktion), demo-event.php (Beispiel-Veranstaltungen), backup.php (SQLite-Sicherung),
+                     worker.php (Hintergrundlauf der Online-Zahlung)
 docs/                Konzepte für geplante Erweiterungen (z. B. konzept-eventbuchung-stripe-sevdesk.md)
 deploy/              Docker-Image, .env-Vorlage, Compose-Datei und Deploy-Skript für einen VPS hinter Reverse Proxy
 tests/run.php        Unit-Tests ohne Abhängigkeiten
@@ -95,6 +97,46 @@ Voraussetzungen: PHP ≥ 8.1 mit `pdo_sqlite` (SQLite ≥ 3.25), `curl`, `openss
 - `status`: `published` oder `cancelled` (abgesagte bleiben bis zu ihrem Ende in der Liste). `doors_open`, `image` und `updated` können `null` sein.
 - `registration_open` ist `false`, wenn der Anmeldeschluss vorbei oder alles ausgebucht ist. `seats_free` ist eine Momentaufnahme.
 - `version` wird nur bei inkompatiblen Änderungen erhöht. Neue Felder können ohne neue Version dazukommen.
+
+## Online-Zahlung und Rechnung (Zusatzmodul)
+
+Für Veranstaltungen mit Preis: Teilnehmer bezahlen bei der Anmeldung über Stripe. Danach bekommen sie automatisch eine Rechnung aus sevDesk, die dort schon als bezahlt verbucht ist. Hintergrund und Entscheidungen: [docs/konzept-eventbuchung-stripe-sevdesk.md](docs/konzept-eventbuchung-stripe-sevdesk.md).
+
+- **Ein und aus:** Ohne Stripe-Schlüssel läuft alles wie bisher. Mit Schlüssel gilt für **jede** Veranstaltung mit Preis: Anmeldung nur mit Online-Zahlung. Ohne sevDesk-Token gibt es Zahlung ohne automatische Rechnung.
+- **Ablauf für Teilnehmer:**
+  1. Anmeldeformular mit Rechnungsanschrift (Firma und USt-IdNr. optional), dann Prüfen.
+  2. „Weiter zur Zahlung“ führt zur Zahlseite von Stripe. Die Plätze sind 30 Minuten reserviert.
+  3. Nach der Zahlung kommen Bestätigung und Rechnung per E-Mail.
+  4. Wer auf der Zahlseite abbricht, gibt die Plätze sofort wieder frei.
+- **Zahlarten:** alle, die im Stripe-Dashboard aktiviert sind und zu Euro passen. PlanBar gibt keine Liste vor. Zahlarten mit späterer Bestätigung halten den Platz, bis Stripe Erfolg oder Fehlschlag meldet.
+- **Absage:**
+  - Teilnehmer sagen über den Link in der Bestätigungsmail innerhalb der Frist der Veranstaltung ab, z. B. „bis zum Vortag (23:59 Uhr)“. Der Betrag wird dann voll über Stripe erstattet, und sevDesk schickt eine Gutschrift.
+  - Im Terminplaner kann beim Absagen gewählt werden, ob erstattet wird.
+  - **Veranstaltung absagen** erstattet allen.
+  - Die Stripe-Gebühr bekommt der Betreiber bei einer Erstattung nicht zurück.
+- **Rechnung (sevDesk):**
+  - Ablauf: Kontakt anlegen (bei derselben E-Mail und Anschrift wiederverwendet), Rechnung mit Leistungsdatum = Rechnungsdatum, Veranstaltungstag im Positionstext, Bruttopreis, Versand per Mail aus sevDesk.
+  - Danach wird die Rechnung auf dem Verrechnungskonto „Stripe“ als bezahlt gebucht.
+  - Bei Fehlern versucht PlanBar es mit wachsendem Abstand erneut und schreibt dem Mitarbeiter nach dem 3. und 8. Versuch. Im Terminplaner gibt es „Rechnung erneut versuchen“.
+- **Im Terminplaner:** Zahlungsstand, Rechnungs- und Gutschriftnummer und Rechnungsanschrift stehen bei der Anmeldung, der CSV-Export hat die Spalten Zahlung, Betrag, Rechnung und Gutschrift.
+
+**Einrichtung** (Nutzerverwaltung → *Einstellungen* → *Zahlung und Rechnung*):
+
+1. **Stripe-Schlüssel:** Im Stripe-Dashboard unter *Entwickler → API-Schlüssel* einen **eingeschränkten Schlüssel** anlegen (`rk_live_…`) mit den Rechten Checkout Sessions: Schreiben, PaymentIntents: Lesen, Refunds: Schreiben, Charges: Lesen. PlanBar prüft ihn beim Speichern und zeigt danach nur die letzten vier Zeichen.
+2. **Webhook:** Im Stripe-Dashboard unter *Entwickler → Webhooks* einen Endpunkt `https://<adresse>/api/stripe-webhook.php` anlegen mit den Ereignissen `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` und `charge.refunded`, dann das Geheimnis `whsec_…` eintragen. Ohne Webhook funktioniert es auch: PlanBar fragt bei der Rückkehr des Kunden und jede Minute im Hintergrund selbst bei Stripe nach.
+3. **Belege von Stripe abschalten:** *Einstellungen → Geschäft → Kunden-E-Mails → Erfolgreiche Zahlungen* aus, sonst bekommt der Kunde zusätzlich zur Rechnung einen Stripe-Beleg.
+4. **sevDesk-Token** eintragen (sevDesk → Einstellungen → Benutzer). Die Seite zeigt den Firmennamen des Kontos zur Kontrolle. Danach Zahlungsart (z. B. „Online-Zahlung“), Verrechnungskonto (Offline-Konto „Stripe“ in sevDesk anlegen), Ansprechpartner und Steuersatz wählen.
+5. Mit einem Testschlüssel (`rk_test_…`/`sk_test_…`) ausprobieren: Die Anmeldeseite zeigt dann „Testmodus“, Testkarte `4242 4242 4242 4242`. Im Testmodus werden Rechnungen und Gutschriften nur **simuliert**: Der Teilnehmer bekommt eine Mail mit dem Hinweis „Simulation“, im sevDesk-Konto entsteht nichts. Erst mit dem Liveschlüssel gehen sie an sevDesk.
+
+**Betrieb:**
+- Docker: Der Dienst `worker` (Container `planbar-worker`) läuft automatisch mit.
+- Webhosting: einen Cronjob jede Minute einrichten: `php /pfad/bin/worker.php`.
+- Der Hintergrundlauf gibt abgelaufene Reservierungen frei, gleicht offene Zahlungen mit Stripe ab und holt fehlgeschlagene Rechnungen nach.
+
+**Staging:**
+- Stripe läuft im Testmodus mit dem Forgejo-Secret `STRIPE_TEST_SECRET_KEY`. Fehlt es, kann der Testschlüssel in der Nutzerverwaltung eingetragen werden.
+- sevDesk läuft dort immer als **Simulation** (`payments.sevdesk_api_url = 'simulation'`): Rechnungs- und Gutschrift-Mails kommen im Mailpit an, eine echte Rechnung entsteht nicht.
+- Beispiel: `/demo-seminar`.
 
 ## Lokal testen
 
@@ -132,6 +174,7 @@ Die Umgebungsvariablen im Docker-Image:
 | `PB_SMTP_HOST`, `PB_SMTP_PORT`, `PB_SMTP_SECURITY`, `PB_SMTP_USER`, `PB_SMTP_PASSWORD` | –, `587`, `tls` | SMTP-Versand (`tls` = STARTTLS, `ssl`, `none`). Im Container nötig, dort gibt es kein `mail()` |
 | `PB_EMBED_ALLOWED` | – | Optional, normalerweise leer: zusätzliche Adressen (durch Komma getrennt), unter denen Terminplaner und Nutzerverwaltung eingebettet werden dürfen. Üblich ist die Einstellung in der Nutzerverwaltung |
 | `PB_CALDAV_USER`, `PB_CALDAV_PASSWORD` | – | Optional: zentraler CalDAV-Zugang für Mitarbeiter ohne eigenen |
+| `PB_STRIPE_SECRET_KEY`, `PB_STRIPE_WEBHOOK_SECRET`, `PB_SEVDESK_TOKEN` | – | Optional, normalerweise leer: Online-Zahlung und Rechnung. Üblich ist die Eingabe in der Nutzerverwaltung (verschlüsselt). Hier gesetzt haben sie Vorrang und sind dort gesperrt |
 | `PB_COMPANY`, `PB_LOGO_URL`, `PB_COLOR`, `PB_CONTACT_NOTE`, `PB_FOOTER`, `PB_IMPRINT_URL`, `PB_PRIVACY_URL`, `PB_OVERVIEW` | – | Vorgaben für die Einstellungen der Nutzerverwaltung (Zeilenumbrüche als `\n`) |
 | `PB_PORT` | `8080` | Nur `docker-compose.yml` in der Repo-Wurzel: Port auf dem Host |
 | `PROXY_NETWORK` | `proxy` | Nur `deploy/docker-compose.yml`: Docker-Netz des Reverse Proxy |
@@ -226,7 +269,7 @@ Statt Webhosting läuft die Anwendung als einzelner Container (PHP 8.3 + Apache)
 |---|---|
 | `deploy/Dockerfile` | Image auf Basis von `php:8.3-apache`, Webroot `public/`, nur `var/` beschreibbar |
 | `deploy/apache.conf`, `deploy/php.ini` | Apache mit echter Besucher-IP aus dem Proxy (`mod_remoteip`), PHP-Produktionseinstellungen |
-| `deploy/docker-compose.yml` | Container `planbar`, Volume `planbar-data` (SQLite, Log), Einstellungen per `env_file` aus `.env`, Netz des Proxys |
+| `deploy/docker-compose.yml` | Container `planbar` und `planbar-worker` (Hintergrundlauf der Online-Zahlung, jede Minute), Volume `planbar-data` (SQLite, Log), Einstellungen per `env_file` aus `.env`, Netz des Proxys |
 | `deploy/config.env.php`, `deploy/env.example` | `config.php` im Image liest alle Einstellungen aus Umgebungsvariablen (`PB_…`); Vorlage für die `.env` |
 | `deploy/hetzner-deploy.sh` | Einrichten, Ausliefern, Zurückrollen, Neustart, Status, Umzug von Version 1, per SSH vom eigenen Rechner aus |
 | `deploy/hetzner.example.sh` | Vorlage für `deploy/hetzner.sh` (SSH-Ziel, Verzeichnis, Stand). Enthält keine Passwörter |
@@ -265,11 +308,14 @@ deploy/hetzner-deploy.sh admin-password  # Admin-Passwort neu setzen (inkl. Neus
 deploy/hetzner-deploy.sh status          # Revision, Container-Status, letzte Sicherungen
 # auf dem VPS:
 docker logs -f planbar                                  # Apache-/PHP-Log
+docker logs planbar-worker                              # Hintergrundlauf (Fehler stehen auch in var/error.log)
 docker exec planbar cat var/error.log                   # Fehlerprotokoll der Anwendung
 docker exec planbar php bin/backup.php /tmp/b.sqlite    # Sicherung von Hand
 ```
 
 Datenbank-Migrationen laufen beim ersten Seitenaufruf nach dem Deploy automatisch.
+
+**Update auf 2.1 (Online-Zahlung):** `deploy/hetzner-deploy.sh` wie gewohnt. Dabei kommt der Container `planbar-worker` dazu, die Datenbank wird auf Schema 7 gehoben. Ohne Stripe-Schlüssel ändert sich für Besucher nichts. Danach die Schritte unter *Online-Zahlung und Rechnung* in der Nutzerverwaltung.
 
 **Umzug eines Servers von Version 1** (Container `terminbuchung`, Ordner `/root/terminbuchung`):
 

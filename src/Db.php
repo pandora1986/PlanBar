@@ -50,6 +50,65 @@ final class Db
         if ($version < 6) {
             self::addEvents($pdo);
         }
+        if ($version < 7) {
+            self::addPayments($pdo);
+        }
+    }
+
+    /**
+     * Version 7: Online-Zahlung (Stripe) und Rechnungen (sevDesk) für Veranstaltungen, siehe docs/konzept-eventbuchung-stripe-sevdesk.md.
+     * Eine Anmeldung mit Zahlung hat bis zur Zahlung bookings.status = 'pending_payment' und danach 'confirmed';
+     * eine nicht bezahlte Reservierung wird 'expired'. Zahlung und Rechnungsstand stehen in payments (1:1 zur Buchung).
+     */
+    private static function addPayments(PDO $pdo): void
+    {
+        $pdo->exec(<<<'SQL'
+            CREATE TABLE IF NOT EXISTS payments (
+                id INTEGER PRIMARY KEY,
+                booking_id INTEGER NOT NULL UNIQUE REFERENCES bookings(id) ON DELETE CASCADE,
+                amount_cents INTEGER NOT NULL,
+                currency TEXT NOT NULL DEFAULT 'eur',
+                status TEXT NOT NULL DEFAULT 'open',
+                test_mode INTEGER NOT NULL DEFAULT 0,
+                stripe_session TEXT NOT NULL DEFAULT '',
+                stripe_payment_intent TEXT NOT NULL DEFAULT '',
+                expires INTEGER NOT NULL DEFAULT 0,
+                paid_at INTEGER,
+                refund_cents INTEGER NOT NULL DEFAULT 0,
+                refunded_at INTEGER,
+                company TEXT NOT NULL DEFAULT '',
+                vat_id TEXT NOT NULL DEFAULT '',
+                street TEXT NOT NULL DEFAULT '',
+                postal_code TEXT NOT NULL DEFAULT '',
+                city TEXT NOT NULL DEFAULT '',
+                country TEXT NOT NULL DEFAULT 'Deutschland',
+                sevdesk_contact TEXT NOT NULL DEFAULT '',
+                sevdesk_invoice TEXT NOT NULL DEFAULT '',
+                invoice_number TEXT NOT NULL DEFAULT '',
+                invoice_step TEXT NOT NULL DEFAULT '',
+                sevdesk_credit_note TEXT NOT NULL DEFAULT '',
+                credit_note_number TEXT NOT NULL DEFAULT '',
+                credit_step TEXT NOT NULL DEFAULT '',
+                job_error TEXT NOT NULL DEFAULT '',
+                job_attempts INTEGER NOT NULL DEFAULT 0,
+                job_next INTEGER NOT NULL DEFAULT 0,
+                created INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS payments_status ON payments (status, expires);
+            CREATE INDEX IF NOT EXISTS payments_session ON payments (stripe_session);
+            CREATE INDEX IF NOT EXISTS payments_intent ON payments (stripe_payment_intent);
+            CREATE TABLE IF NOT EXISTS stripe_events (
+                id TEXT PRIMARY KEY,
+                type TEXT NOT NULL,
+                received INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS sevdesk_contacts (
+                lookup TEXT PRIMARY KEY,
+                contact_id TEXT NOT NULL,
+                created INTEGER NOT NULL
+            );
+            PRAGMA user_version = 7;
+            SQL);
     }
 
     /**
