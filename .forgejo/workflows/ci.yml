@@ -146,19 +146,25 @@ jobs:
           # Terminauswahl der Demo-Aktion lädt (Kalender erreichbar, Fragen-Schritt gültig)
           html=$(curl -fsS -X POST "$B/demo" --data-urlencode "target=appointment" \
             --data-urlencode "f[1]=Mietergespräch und Bestandsaufnahme der Wohnung")
-          echo "$html" | grep -q 'Termin wählen' || { echo "Terminauswahl nicht erreicht"; exit 1; }
-          echo "$html" | grep -q 'nicht geladen werden' && { echo "Kalender nicht erreichbar"; exit 1; }
+          grep -q 'Termin wählen' <<<"$html" || { echo "Terminauswahl nicht erreicht"; exit 1; }
+          grep -q 'nicht geladen werden' <<<"$html" && { echo "Kalender nicht erreichbar"; exit 1; }
           # Veranstaltungen: öffentliche Liste und Anmeldeseite
-          curl -fsS "$B/api/events.php" | grep -q '"slug": "demo-veranstaltung"' || { echo "Demo-Veranstaltung fehlt in /api/events.php"; exit 1; }
-          curl -fsS "$B/demo-veranstaltung" | grep -q '<h2>Anmeldung</h2>' || { echo "Anmeldeformular der Demo-Veranstaltung fehlt"; exit 1; }
-          curl -fsS -D - -o /dev/null "$B/api/events.php" | grep -qi '^access-control-allow-origin: \*' || { echo "CORS-Header fehlt"; exit 1; }
+          # Antworten erst vollständig lesen: „curl | grep -q“ bricht bei langen Antworten mit SIGPIPE ab (pipefail)
+          events=$(curl -fsS "$B/api/events.php")
+          for slug in demo-veranstaltung demo-seminar; do
+            grep -q "\"slug\": \"$slug\"" <<<"$events" || { echo "Demo-Veranstaltung $slug fehlt in /api/events.php"; exit 1; }
+          done
+          signup=$(curl -fsS "$B/demo-veranstaltung")
+          grep -q '<h2>Anmeldung</h2>' <<<"$signup" || { echo "Anmeldeformular der Demo-Veranstaltung fehlt"; exit 1; }
+          headers=$(curl -fsS -D - -o /dev/null "$B/api/events.php")
+          grep -qi '^access-control-allow-origin: \*' <<<"$headers" || { echo "CORS-Header fehlt"; exit 1; }
           # Online-Zahlung: Anmeldeseite des bezahlten Beispiels; mit Stripe-Testschlüssel führt die Anmeldung zur Zahlseite von Stripe
           page=$(curl -fsS "$B/demo-seminar")
-          echo "$page" | grep -q '25 € pro Person' || { echo "Preis der Demo-Seminar-Seite fehlt"; exit 1; }
-          if echo "$page" | grep -q '<h3>Rechnungsanschrift</h3>'; then
+          grep -q '25 € pro Person' <<<"$page" || { echo "Preis der Demo-Seminar-Seite fehlt"; exit 1; }
+          if grep -q '<h3>Rechnungsanschrift</h3>' <<<"$page"; then
             loc=$(curl -sS -o /dev/null -w '%{redirect_url}' -X POST "$B/demo-seminar" --data-urlencode "target=register" --data-urlencode "t=$(( $(date +%s) - 30 ))" \
               --data-urlencode "name=CI Test" --data-urlencode "email=ci@example.invalid" --data-urlencode "persons=1" --data-urlencode "privacy=yes" \
-              --data-urlencode "f[$(echo "$page" | grep -o 'name="f\[[0-9]*\]"' | head -1 | tr -dc '0-9')]=Ich möchte mich informieren" \
+              --data-urlencode "f[$(grep -o 'name="f\[[0-9]*\]"' <<<"$page" | head -1 | tr -dc '0-9')]=Ich möchte mich informieren" \
               --data-urlencode "b_street=Musterweg 1" --data-urlencode "b_postal_code=12345" --data-urlencode "b_city=Musterstadt" --data-urlencode "b_country=Deutschland")
             case "$loc" in https://checkout.stripe.com/*) echo "Online-Zahlung: Weiterleitung zu Stripe (Testmodus) klappt" ;; *) echo "Keine Weiterleitung zu Stripe: $loc"; exit 1 ;; esac
           else
