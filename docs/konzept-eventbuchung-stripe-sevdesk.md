@@ -122,7 +122,7 @@ Dort ebenfalls noch **nicht** gegen das echte Konto geprüft: der Weg vom Entwur
 
 ## 4. Absage und Erstattung
 
-- **Absage durch den Kunden** über den vorhandenen Link `storno.php?t=…` in der Bestätigungsmail, solange die Frist der Veranstaltung läuft. Für SweetHome-Veranstaltungen ist das „bis zum Vortag (23:59 Uhr)“. Innerhalb der Frist wird voll erstattet, danach ist online keine Absage mehr möglich. Absagen nach der Frist (aus Kulanz) macht der Mitarbeiter im Terminplaner und entscheidet dort, ob erstattet wird.
+- **Absage durch den Kunden** über den vorhandenen Link `storno.php?t=…` in der Bestätigungsmail, solange die Frist der Veranstaltung läuft. Vorgesehen ist „bis zum Vortag (23:59 Uhr)“. Innerhalb der Frist wird voll erstattet, danach ist online keine Absage mehr möglich. Absagen nach der Frist (aus Kulanz) macht der Mitarbeiter im Terminplaner und entscheidet dort, ob erstattet wird.
 - **Erstattung** über `POST /v1/refunds` mit `payment_intent` (Teilbetrag möglich), ausgelöst aus `Booking::cancel()` oder von Hand im Stripe-Dashboard. Stripe behält seine Gebühr dabei ein. Bei kostenfreien Absagen trägt also der Betreiber die Gebühr.
 - **Webhook** `refund.created` bzw. `charge.refunded`: Zur ursprünglichen Rechnung entsteht in sevDesk eine Stornorechnung bzw. Gutschrift. Die genauen Aufrufe dafür sind noch zu prüfen. Die Zahlung bekommt den Status `refunded`.
 - **Absage der ganzen Veranstaltung** (`Event::cancelEvent()`): Alle bezahlten Anmeldungen werden voll erstattet, die Teilnehmer bekommen die vorhandene Absagemail mit einem Hinweis auf die Erstattung.
