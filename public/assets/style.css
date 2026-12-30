@@ -219,3 +219,8 @@ button.monat-nav:hover { border-color: var(--linie); }
 .va-ablauf dt { font-variant-numeric: tabular-nums; }
 .va-referenten { padding-left: 1.1rem; }
 .va-referenten li { margin: .25rem 0; }
+
+/* Rechnungsanschrift: PLZ und Ort nebeneinander */
+.feld-reihe { display: grid; grid-template-columns: minmax(6rem, 9rem) 1fr; gap: 0 12px; }
+.feld-reihe > .feld { min-width: 0; }
+@media (max-width: 420px) { .feld-reihe { grid-template-columns: 1fr; } }

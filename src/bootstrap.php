@@ -11,7 +11,7 @@ declare(strict_types=1);
  */
 
 define('PB_ROOT', dirname(__DIR__));
-const PB_VERSION = '2.0.0';
+const PB_VERSION = '2.1.0';
 
 require __DIR__ . '/helpers.php';
 require __DIR__ . '/Db.php';
@@ -22,6 +22,10 @@ require __DIR__ . '/Fields.php';
 require __DIR__ . '/Mailer.php';
 require __DIR__ . '/Booking.php';
 require __DIR__ . '/Event.php';
+require __DIR__ . '/Http.php';
+require __DIR__ . '/Stripe.php';
+require __DIR__ . '/Sevdesk.php';
+require __DIR__ . '/Payments.php';
 require __DIR__ . '/User.php';
 require __DIR__ . '/Auth.php';
 require __DIR__ . '/Templates.php';
@@ -58,6 +62,19 @@ function config(): array
         // Vorgaben für die Einstellungen der Nutzerverwaltung, solange dort nichts gespeichert ist
         // (firma, logo_url, farbe, contact_note, fusszeile, imprint_url, privacy_url)
         'presets' => [],
+        // Online-Zahlung und Rechnung (Zusatzmodul). Gesetzte Werte haben Vorrang vor der Nutzerverwaltung und sperren dort das Feld.
+        // sevdesk_api_url = 'simulation': Nachbildung von sevDesk (Tests, Staging)
+        'payments' => [
+            'stripe_key' => '',
+            'stripe_webhook_secret' => '',
+            'sevdesk_token' => '',
+            'sevdesk_payment_method' => '',
+            'sevdesk_check_account' => '',
+            'sevdesk_user' => '',
+            'tax_rate' => '',
+            'stripe_api_url' => '',
+            'sevdesk_api_url' => '',
+        ],
     ];
     $file = getenv('PB_CONFIG') ?: PB_ROOT . '/config.php';
     $own = is_file($file) ? require $file : [];

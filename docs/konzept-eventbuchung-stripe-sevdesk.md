@@ -1,6 +1,6 @@
 # Konzept: Bezahlte Veranstaltungen mit Stripe und Rechnung aus sevDesk
 
-Stand: 30.12.2026 · Status: Konzept mit Entscheidungen des Betreibers, Umsetzung steht aus · Grundlage: PlanBar 2 mit Veranstaltungen (Schema-Version 6)
+Stand: 30.12.2026 · Status: **umgesetzt in PlanBar 2.1** (Bedienung und Einrichtung: README, Abschnitt *Online-Zahlung und Rechnung*) · Grundlage: PlanBar 2 mit Veranstaltungen (Schema-Version 6)
 
 ## Ziel
 

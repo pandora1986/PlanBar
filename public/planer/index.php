@@ -594,8 +594,17 @@ if ($s === 'bookings' && $post) {
     $b = Db::one('SELECT * FROM bookings WHERE id = ?', [(int) ($_POST['booking'] ?? 0)]);
     $akt = $b ? own_event_type((int) $b['event_type_id']) : null;
     if ($b && $akt && isset($_POST['cancel']) && $b['status'] === 'confirmed') {
-        Booking::cancel($b, $akt, true, !empty($_POST['notify']));
-        message('ok', 'Termin von ' . $b['name'] . ' abgesagt' . (!empty($_POST['notify']) ? ', Kunde wurde per E-Mail informiert.' : '.'));
+        $paid = Payments::forBooking((int) $b['id']);
+        $refund = !empty($_POST['refund']);
+        Booking::cancel($b, $akt, true, !empty($_POST['notify']), '', $refund);
+        $after = $paid && $paid['status'] === 'paid' ? Payments::forBooking((int) $b['id']) : null;
+        message($after && $refund && $after['status'] !== 'refunded' ? 'fehler' : 'ok', 'Termin von ' . $b['name'] . ' abgesagt'
+            . (!empty($_POST['notify']) ? ', Kunde wurde per E-Mail informiert' : '')
+            . ($after ? ($after['status'] === 'refunded' ? ', ' . Event::priceText((int) $after['refund_cents']) . ' erstattet' : ($refund ? ', Erstattung fehlgeschlagen: ' . $after['job_error'] : ', ohne Erstattung')) : '') . '.');
+    } elseif ($b && $akt && isset($_POST['retry_invoice']) && ($pay = Payments::forBooking((int) $b['id']))) {
+        Payments::retry((int) $pay['id']);
+        $pay = Payments::forBooking((int) $b['id']);
+        message($pay['job_error'] === '' ? 'ok' : 'fehler', $pay['job_error'] === '' ? 'Rechnung bzw. Gutschrift erledigt.' : 'Wieder fehlgeschlagen: ' . $pay['job_error']);
     } elseif ($b && $akt && isset($_POST['transfer']) && $b['status'] === 'confirmed') {
         $ok = Booking::toCalendar($b, $akt);
         message($ok ? 'ok' : 'fehler', $ok ? 'Termin wurde in den Kalender eingetragen.' : 'Kalender-Eintrag fehlgeschlagen, Details in der Spalte „Kalender“.');
@@ -626,7 +635,7 @@ if ($s === 'export') {
     header('Content-Disposition: attachment; filename="buchungen-' . date('Y-m-d') . '.csv"');
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF");
-    fputcsv($out, ['Aktion', 'Datum', 'Beginn', 'Ende', 'Name', 'E-Mail', 'Personen', ...array_keys($columns), 'Status', 'Kalender', 'Gebucht am'], ';', '"', '');
+    fputcsv($out, ['Aktion', 'Datum', 'Beginn', 'Ende', 'Name', 'E-Mail', 'Personen', ...array_keys($columns), 'Status', 'Kalender', 'Gebucht am', 'Zahlung', 'Betrag', 'Rechnung', 'Gutschrift'], ';', '"', '');
     foreach ($rows as $z) {
         $answers = [];
         foreach (Booking::answers($z) as [$label, $value]) {
@@ -636,7 +645,9 @@ if ($s === 'export') {
         fputcsv($out, array_map($cell, [
             $z['title'], local((int) $z['start'])->format('d.m.Y'), timeOfDay((int) $z['start']), timeOfDay((int) $z['end']), $z['name'], $z['email'], (int) $z['persons'],
             ...array_map(fn ($k) => $answers[$k] ?? '', array_keys($columns)),
-            ['confirmed' => 'bestätigt', 'cancelled' => 'abgesagt'][$z['status']] ?? $z['status'], Booking::calendarStatusText($z['calendar_status']), date('d.m.Y H:i', (int) $z['created']),
+            ['confirmed' => 'bestätigt', 'cancelled' => 'abgesagt', 'pending_payment' => 'reserviert (Zahlung läuft)', 'expired' => 'nicht bezahlt'][$z['status']] ?? $z['status'],
+            Booking::calendarStatusText($z['calendar_status']), date('d.m.Y H:i', (int) $z['created']),
+            ...(($pay = Payments::forBooking((int) $z['id'])) ? [Payments::label($pay)[0], number_format((int) $pay['amount_cents'] / 100, 2, ',', ''), $pay['invoice_number'], $pay['credit_note_number']] : ['', '', '', '']),
         ]), ';', '"', '');
     }
     exit;
@@ -854,15 +865,29 @@ if ($s === 'bookings') {
             foreach (Booking::answers($b) as [$label, $value]) {
                 $answers .= '<dt>' . e($label) . '</dt><dd>' . nl2br(e($value !== '' ? $value : '–')) . '</dd>';
             }
+            $pay = Payments::forBooking((int) $b['id']);
+            $paymentInfo = $paymentBadge = '';
+            if ($pay) {
+                [$payText, $payClass, $payDetails] = Payments::label($pay);
+                $paymentBadge = ' <span class="' . $payClass . '">' . e($payText) . '</span>';
+                $paymentInfo = '<dt>Zahlung</dt><dd>' . e($payText) . ($payDetails !== '' ? '<br>' . e($payDetails) : '') . '</dd>'
+                    . '<dt>Rechnungsanschrift</dt><dd>' . nl2br(e(implode("\n", array_filter([$pay['company'], $pay['street'], trim($pay['postal_code'] . ' ' . $pay['city']),
+                        Sevdesk::isGermany($pay['country']) ? '' : $pay['country'], $pay['vat_id'] !== '' ? 'USt-IdNr. ' . $pay['vat_id'] : ''])))) . '</dd>';
+            }
+            $statusBadge = ['confirmed' => '', 'pending_payment' => '<br><span class="marke-grau">reserviert</span>', 'expired' => '<br><span class="marke-grau">nicht bezahlt</span>'][$b['status']] ?? '<br><span class="marke-rot">abgesagt</span>';
             $html .= '<tr' . ($b['status'] !== 'confirmed' ? ' class="storniert"' : '') . '>'
                 . '<td class="zeit">' . ($filter === 'cancelled' ? e(date_short((int) $b['start'])) . '<br>' : '') . e(timeOfDay((int) $b['start'])) . '–' . e(timeOfDay((int) $b['end']))
-                . ($b['status'] !== 'confirmed' ? '<br><span class="marke-rot">abgesagt</span>' : '') . '</td>'
-                . '<td><details><summary><strong>' . e($b['name']) . '</strong>' . ((int) $b['persons'] > 1 ? ' <span class="marke-grau">' . (int) $b['persons'] . ' Personen</span>' : '')
+                . $statusBadge . '</td>'
+                . '<td><details><summary><strong>' . e($b['name']) . '</strong>' . ((int) $b['persons'] > 1 ? ' <span class="marke-grau">' . (int) $b['persons'] . ' Personen</span>' : '') . $paymentBadge
                 . ' · <a href="mailto:' . e($b['email']) . '">' . e($b['email']) . '</a></summary>'
-                . '<dl class="angaben">' . $answers . '<dt>Gebucht am</dt><dd>' . date('d.m.Y H:i', (int) $b['created']) . '</dd>'
+                . '<dl class="angaben">' . $answers . $paymentInfo . '<dt>Gebucht am</dt><dd>' . date('d.m.Y H:i', (int) $b['created']) . '</dd>'
                 . ($b['cancelled'] ? '<dt>Abgesagt am</dt><dd>' . date('d.m.Y H:i', (int) $b['cancelled']) . '</dd>' : '') . '</dl></details></td>'
                 . ($eventTypeId ? '' : '<td>' . e($b['title']) . '</td>')
                 . '<td><span class="' . $ksClass . '" title="' . e($ks) . '">' . e(Booking::calendarStatusText($ks)) . '</span></td><td class="aktionen-zelle">';
+            if ($pay && $pay['job_error'] !== '' && in_array($pay['status'], ['paid', 'refunded'], true)) {
+                $html .= '<form method="post" action="?s=bookings">' . csrf_field() . '<input type="hidden" name="back_event_type" value="' . $eventTypeId . '"><input type="hidden" name="back_filter" value="' . e($filter) . '">'
+                    . '<input type="hidden" name="booking" value="' . $b['id'] . '"><button class="knopf klein" name="retry_invoice" value="1">Rechnung erneut versuchen</button></form>';
+            }
             if ($b['status'] === 'confirmed') {
                 $back = '<input type="hidden" name="back_event_type" value="' . $eventTypeId . '"><input type="hidden" name="back_filter" value="' . e($filter) . '">';
                 if (str_starts_with($ks, 'error') || str_starts_with($ks, 'remove_error') || $ks === '') {
@@ -873,6 +898,8 @@ if ($s === 'bookings') {
                     $html .= '<details class="absage"><summary class="knopf klein">Absagen</summary><form method="post" action="?s=bookings">' . csrf_field() . $back
                         . '<input type="hidden" name="booking" value="' . $b['id'] . '">'
                         . '<label><input type="checkbox" name="notify" value="1" checked> Kunde per E-Mail informieren</label>'
+                        . ($pay && $pay['status'] === 'paid' ? '<label><input type="checkbox" name="refund" value="1" checked> ' . e(Event::priceText((int) $pay['amount_cents'])) . ' über Stripe erstatten'
+                            . (Payments::invoicesActive() ? ' (mit Gutschrift aus sevDesk)' : '') . '</label>' : '')
                         . '<button class="knopf klein gefahr" name="cancel" value="1">Termin absagen</button></form></details>';
                 }
             }

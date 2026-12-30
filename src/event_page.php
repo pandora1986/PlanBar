@@ -21,6 +21,14 @@ function event_page(array $eventType): void
         event_done($eventType, $event, (string) $_GET['done']);
         return;
     }
+    if (isset($_GET['paid'])) {
+        event_paid($eventType, (string) $_GET['paid']);
+        return;
+    }
+    if (isset($_GET['abort'])) {
+        event_abort($eventType, $event, (string) $_GET['abort']);
+        return;
+    }
 
     $fields = Fields::forEventType((int) $eventType['id']);
     $post = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
@@ -31,6 +39,9 @@ function event_page(array $eventType): void
     $persons = $post ? (int) ($_POST['persons'] ?? 1) : 1;
     $start = $post ? (int) ($_POST['t'] ?? 0) : time();
     $privacyUrl = setting('privacy_url');
+
+    $withPayment = Payments::requiredFor($event);
+    $billing = Payments::billingFrom($post ? array_combine(array_keys(Payments::BILLING_FIELDS), array_map(fn ($k) => $_POST['b_' . $k] ?? '', array_keys(Payments::BILLING_FIELDS))) : []);
 
     $free = Event::free($event, Event::taken((int) $eventType['id']));
     $open = Event::registrationOpen($event, time()) && $free > 0;
@@ -55,6 +66,11 @@ function event_page(array $eventType): void
         if ($privacyUrl !== '' && !$privacy) {
             $errors['privacy'] = 'Bitte stimmen Sie der Datenverarbeitung zu.';
         }
+        if ($withPayment) {
+            foreach (Payments::billingErrors($billing) as $k => $message) {
+                $errors['b_' . $k] = $message;
+            }
+        }
         if ($errors) {
             $target = 'data';
         }
@@ -69,7 +85,10 @@ function event_page(array $eventType): void
             $errors['general'] = 'Zu viele Anmeldungen von Ihrem Anschluss. Bitte versuchen Sie es später noch einmal.';
         } else {
             try {
-                $b = Event::register($eventType, $name, $email, $persons, Fields::answers($fields, $values));
+                $b = Event::register($eventType, $name, $email, $persons, Fields::answers($fields, $values), $withPayment);
+                if ($withPayment) {
+                    redirect(Payments::start($b, $eventType, $event, $billing));
+                }
                 redirect(event_type_url($eventType) . '?done=' . rawurlencode($b['token']));
             } catch (RegistrationNotPossible $e) {
                 $target = 'data';
@@ -79,7 +98,9 @@ function event_page(array $eventType): void
             } catch (Throwable $e) {
                 log_error('Anmeldung fehlgeschlagen: ' . $e->getMessage());
                 $target = 'review';
-                $errors['general'] = 'Die Anmeldung ist im Moment leider nicht möglich. Bitte versuchen Sie es später noch einmal.';
+                $errors['general'] = $withPayment
+                    ? 'Die Online-Zahlung ist im Moment leider nicht erreichbar. Bitte versuchen Sie es in einigen Minuten noch einmal.'
+                    : 'Die Anmeldung ist im Moment leider nicht möglich. Bitte versuchen Sie es später noch einmal.';
             }
         }
     }
@@ -88,7 +109,12 @@ function event_page(array $eventType): void
     if ($errors) {
         $html .= '<div class="meldung fehler" role="alert">' . e($errors['general'] ?? 'Bitte prüfen Sie die markierten Angaben.') . '</div>';
     }
-    $form = '<form method="post" action="' . e(event_type_url($eventType)) . '" class="buchung" id="anmeldung"><input type="hidden" name="t" value="' . $start . '">';
+    // Mit Zahlung im ganzen Fenster absenden: Die Zahlseite von Stripe lässt sich nicht in einem eingebetteten Rahmen öffnen
+    $form = '<form method="post" action="' . e(event_type_url($eventType)) . '" class="buchung" id="anmeldung"' . ($withPayment ? ' target="_top"' : '') . '>'
+        . '<input type="hidden" name="t" value="' . $start . '">';
+    if ($withPayment && Payments::testMode()) {
+        $html .= '<div class="meldung warnung" role="status"><strong>Testmodus:</strong> Die Online-Zahlung ist im Testmodus, es wird nichts abgebucht.</div>';
+    }
 
     if ($target === 'review') {
         $price = (int) $event['price_cents'];
@@ -97,6 +123,7 @@ function event_page(array $eventType): void
             . '<input type="hidden" name="name" value="' . e($name) . '"><input type="hidden" name="email" value="' . e($email) . '">'
             . '<input type="hidden" name="persons" value="' . $persons . '">'
             . ($privacy ? '<input type="hidden" name="privacy" value="yes">' : '')
+            . ($withPayment ? implode('', array_map(fn ($k) => '<input type="hidden" name="b_' . $k . '" value="' . e($billing[$k]) . '">', array_keys($billing))) : '')
             . '<dl class="uebersicht"><dt>Veranstaltung</dt><dd>' . e($eventType['title']) . '<br>' . e(slot_text((int) $event['start'], (int) $event['end'])) . '</dd>'
             . '<dt>Personen</dt><dd>' . $persons . '</dd>'
             . ($price > 0 ? '<dt>Preis</dt><dd>' . e(Event::priceText($price * $persons)) . ($persons > 1 ? ' (' . e(Event::priceText($price)) . ' pro Person)' : '') . '</dd>' : '')
@@ -104,8 +131,23 @@ function event_page(array $eventType): void
         foreach (Fields::answers($fields, $values) as [$label, $value]) {
             $html .= '<dt>' . e($label) . '</dt><dd>' . nl2br(e($value !== '' ? $value : '–')) . '</dd>';
         }
-        $html .= '</dl><div class="aktionen"><button type="submit" name="target" value="data" class="knopf" formnovalidate>Zurück</button>'
-            . '<button type="submit" name="target" value="register" class="knopf primaer">' . ($price > 0 ? 'Verbindlich anmelden' : 'Jetzt anmelden') . '</button></div></form>';
+        if ($withPayment) {
+            $html .= '<dt>Rechnungsanschrift</dt><dd>' . nl2br(e(implode("\n", array_filter([$billing['company'], $name, $billing['street'],
+                    trim($billing['postal_code'] . ' ' . $billing['city']), Sevdesk::isGermany($billing['country']) ? '' : $billing['country']])))) . '</dd>'
+                . ($billing['vat_id'] !== '' ? '<dt>USt-IdNr.</dt><dd>' . e($billing['vat_id']) . '</dd>' : '');
+        }
+        $html .= '</dl>';
+        if ($withPayment) {
+            $deadline = Booking::cancelDeadline(['start' => (int) $event['start']], $eventType);
+            $html .= '<p>Im nächsten Schritt bezahlen Sie ' . e(Event::priceText($price * $persons)) . ' sicher über unseren Zahlungsdienstleister Stripe. '
+                . 'Ihre Plätze sind dafür ' . Payments::SESSION_MINUTES . ' Minuten reserviert. Nach der Zahlung erhalten Sie die Anmeldebestätigung'
+                . (Payments::invoicesActive() ? ' und die Rechnung' : '') . ' per E-Mail.</p>'
+                . ($deadline !== null ? '<p class="klein">Kostenfreie Absage über den Link in der Bestätigungsmail bis ' . e(date_long($deadline - 1)) . ', '
+                    . e(timeOfDay($deadline - 1)) . ' Uhr; der Betrag wird dann vollständig erstattet. Danach ist keine kostenfreie Absage mehr möglich.</p>' : '');
+        }
+        $html .= '<div class="aktionen"><button type="submit" name="target" value="data" class="knopf" formnovalidate>Zurück</button>'
+            . '<button type="submit" name="target" value="register" class="knopf primaer">'
+            . ($withPayment ? 'Weiter zur Zahlung' : ($price > 0 ? 'Verbindlich anmelden' : 'Jetzt anmelden')) . '</button></div></form>';
         page($eventType['title'], $html, ['steps' => EVENT_STEPS, 'active' => 'review']);
         return;
     }
@@ -125,6 +167,18 @@ function event_page(array $eventType): void
             . Fields::html(['id' => 0, 'name' => 'email', 'type' => 'email', 'label' => 'E-Mail-Adresse', 'required' => 1, 'note' => 'An diese Adresse senden wir die Anmeldebestätigung.', 'options' => ''], $email, $errors['email'] ?? null);
         foreach ($fields as $f) {
             $html .= Fields::html($f, $values[(int) $f['id']] ?? '', $errors[(int) $f['id']] ?? null);
+        }
+        if ($withPayment) {
+            $html .= '<h3>Rechnungsanschrift</h3>';
+            $billingField = fn (string $k, string $label, bool $required, string $note = '', string $auto = '') => Fields::html(
+                ['id' => 0, 'name' => 'b_' . $k, 'type' => 'text', 'label' => $label, 'required' => $required ? 1 : 0, 'note' => $note, 'options' => '']
+                    + ($auto !== '' ? ['autocomplete' => $auto] : []),
+                $billing[$k], $errors['b_' . $k] ?? null);
+            $html .= $billingField('company', 'Firma (optional)', false, 'Nur ausfüllen, wenn die Rechnung auf eine Firma lauten soll.', 'organization')
+                . $billingField('street', 'Straße und Hausnummer', true, '', 'street-address')
+                . '<div class="feld-reihe">' . $billingField('postal_code', 'PLZ', true, '', 'postal-code') . $billingField('city', 'Ort', true, '', 'address-level2') . '</div>'
+                . $billingField('country', 'Land', true, '', 'country-name')
+                . $billingField('vat_id', 'USt-IdNr. (optional, für Firmen)', false);
         }
         $html .= '<div class="hp" aria-hidden="true"><label>Webseite <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>';
         if ($privacyUrl !== '') {
@@ -197,19 +251,63 @@ function event_info(array $eventType, array $event): string
     return $html;
 }
 
-function event_done(array $eventType, array $event, string $token): void
+/** Rückkehr von der Stripe-Zahlseite: Sitzung selbst nachfragen (der Webhook kann später kommen oder fehlen). */
+function event_paid(array $eventType, string $sessionId): void
 {
-    $b = Db::one('SELECT * FROM bookings WHERE token = ? AND event_type_id = ?', [$token, (int) $eventType['id']]);
+    try {
+        $p = Payments::confirmFromReturn($sessionId);
+    } catch (Throwable $e) {
+        log_error('Rückkehr von Stripe: ' . $e->getMessage());
+        $p = Db::one('SELECT * FROM payments WHERE stripe_session = ?', [$sessionId]);
+    }
+    $b = $p ? Db::one('SELECT * FROM bookings WHERE id = ? AND event_type_id = ?', [(int) $p['booking_id'], (int) $eventType['id']]) : null;
     if (!$b) {
         redirect(event_type_url($eventType));
     }
+    if ($b['status'] === 'confirmed') {
+        redirect(event_type_url($eventType) . '?done=' . rawurlencode($b['token']));
+    }
+    if (in_array($p['status'], ['open', 'processing'], true)) {
+        page('Zahlung wird geprüft', '<h1>Ihre Zahlung wird geprüft</h1>'
+            . '<p>' . ($p['status'] === 'processing'
+                ? 'Ihre Zahlart bestätigt die Zahlung erst nach einiger Zeit. Ihr Platz bleibt so lange reserviert. Sobald die Zahlung bestätigt ist, erhalten Sie die Anmeldebestätigung per E-Mail.'
+                : 'Die Bestätigung von Stripe ist noch nicht da. Bitte laden Sie die Seite in einigen Sekunden neu. Sobald die Zahlung bestätigt ist, erhalten Sie außerdem eine E-Mail.') . '</p>'
+            . '<div class="aktionen links"><a class="knopf" href="' . e(event_type_url($eventType) . '?paid=' . rawurlencode($sessionId)) . '">Neu laden</a></div>',
+            ['steps' => EVENT_STEPS, 'active' => 'review']);
+        return;
+    }
+    page('Zahlung nicht abgeschlossen', '<h1>Zahlung nicht abgeschlossen</h1><p>Die Zahlung wurde nicht abgeschlossen, Ihre Anmeldung ist deshalb nicht zustande gekommen. '
+        . 'Sie können sich gern erneut anmelden.</p><div class="aktionen links"><a class="knopf primaer" href="' . e(event_type_url($eventType)) . '">Zur Anmeldung</a></div>');
+}
+
+/** Abbruch auf der Stripe-Zahlseite („Zurück“): Reservierung freigeben. */
+function event_abort(array $eventType, array $event, string $token): void
+{
+    $b = Db::one('SELECT * FROM bookings WHERE token = ? AND event_type_id = ?', [$token, (int) $eventType['id']]);
+    $p = $b && $b['status'] === 'pending_payment' ? Payments::abort($b) : null;
+    if ($b && ($p['status'] ?? '') === 'paid') {
+        redirect(event_type_url($eventType) . '?done=' . rawurlencode($b['token']));
+    }
+    page('Zahlung abgebrochen', '<h1>Zahlung abgebrochen</h1><p>Sie haben die Zahlung abgebrochen. Ihre Anmeldung ist nicht zustande gekommen, reservierte Plätze sind wieder frei.</p>'
+        . '<div class="aktionen links"><a class="knopf primaer" href="' . e(event_type_url($eventType)) . '">Erneut anmelden</a></div>');
+}
+
+function event_done(array $eventType, array $event, string $token): void
+{
+    $b = Db::one('SELECT * FROM bookings WHERE token = ? AND event_type_id = ?', [$token, (int) $eventType['id']]);
+    if (!$b || $b['status'] !== 'confirmed') {
+        redirect(event_type_url($eventType));
+    }
+    $payment = Payments::forBooking((int) $b['id']);
     $html = '<div class="erfolg-symbol" aria-hidden="true">✓</div>'
         . '<h1>Sie sind angemeldet</h1>'
         . '<p>Eine Bestätigung mit allen Angaben wurde an <strong>' . e($b['email']) . '</strong> gesendet.</p>'
         . '<dl class="uebersicht"><dt>Veranstaltung</dt><dd>' . e($eventType['title']) . '</dd>'
         . '<dt>Termin</dt><dd>' . e(slot_text((int) $b['start'], (int) $b['end'])) . '</dd>'
         . (Event::venueText($event) !== '' ? '<dt>Ort</dt><dd>' . e(Event::venueText($event)) . '</dd>' : '')
-        . '<dt>Personen</dt><dd>' . (int) $b['persons'] . '</dd></dl>'
+        . '<dt>Personen</dt><dd>' . (int) $b['persons'] . '</dd>'
+        . ($payment && $payment['status'] === 'paid' ? '<dt>Bezahlt</dt><dd>' . e(Event::priceText((int) $payment['amount_cents'])) . (Payments::invoicesActive() ? ' – die Rechnung kommt per E-Mail' : '') . '</dd>' : '')
+        . '</dl>'
         . paragraph((string) $eventType['confirmation'])
         . '<div class="aktionen links"><a class="knopf" href="' . e(event_type_url($eventType) . '?ics=' . rawurlencode($b['token'])) . '">In meinen Kalender übernehmen</a></div>';
     if (Booking::cancelPossible($b, $eventType)) {

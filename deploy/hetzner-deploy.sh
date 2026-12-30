@@ -118,7 +118,7 @@ fi
 rm -rf "\$DIR/app.old"
 [ -d "\$DIR/app" ] && mv "\$DIR/app" "\$DIR/app.old"
 mv "\$DIR/app.new" "\$DIR/app"
-compose up -d --build
+compose up -d --build --remove-orphans
 wait_healthy
 docker image prune -f >/dev/null
 echo "Ausgeliefert: \$(cat "\$DIR/app/REVISION")"
@@ -134,7 +134,7 @@ rm -rf "\$DIR/app.new"
 mv "\$DIR/app" "\$DIR/app.new"
 mv "\$DIR/app.old" "\$DIR/app"
 mv "\$DIR/app.new" "\$DIR/app.old"
-compose up -d --build
+compose up -d --build --remove-orphans
 wait_healthy
 echo "Zurück auf: \$(cat "\$DIR/app/REVISION")"
 REMOTE

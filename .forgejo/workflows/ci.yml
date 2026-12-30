@@ -5,7 +5,8 @@
 #   Demo-Aktion /demo gehört dem Mitarbeiter demo@example.invalid (anfangs ohne Passwort: in der Nutzerverwaltung zurücksetzen).
 #   Test-CalDAV-Zugang im Profil: Benutzer „buchung“, Passwort beliebig (Radicale prüft nicht).
 #   Kalender: http://staging-planbar-caldav:5232/buchung/termine/ · Container staging-planbar, Volume ci-staging-php/PlanBar
-#   (html/ = public/, src/, bin/, var/, config.php; config.php und var/ bleiben erhalten).
+#   (html/ = public/, src/, bin/, var/, config.php; var/ bleibt erhalten, config.php wird neu geschrieben mit gleichem secret_key und Admin-Passwort).
+#   Online-Zahlung: Stripe-Testmodus über das Forgejo-Secret STRIPE_TEST_SECRET_KEY (optional), sevDesk als Simulation. Beispiel: /demo-seminar.
 name: CI
 
 on:
@@ -76,9 +77,10 @@ jobs:
         - ci-staging-php:/srv/php
     steps:
       - uses: actions/checkout@v4
-      - name: Ausliefern (config.php und var/ auf Staging bleiben erhalten)
+      - name: Ausliefern (var/ auf Staging bleibt erhalten)
         env:
           CI_HOST: ${{ vars.CI_HOST }}
+          STRIPE_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
         run: |
           [ -n "$CI_HOST" ] || { echo "::error::Forgejo-Variable CI_HOST fehlt (Adresse des CI-Servers, unter Einstellungen → Actions → Variablen)"; exit 1; }
           TARGET="/srv/php/${GITHUB_REPOSITORY#*/}"
@@ -92,24 +94,37 @@ jobs:
           if [ -f "$TARGET/config.php" ] && ! grep -q "'secret_key'" "$TARGET/config.php"; then
             mv "$TARGET/config.php" "$TARGET/config.php.v1"
           fi
-          if [ ! -f "$TARGET/config.php" ]; then
-            SECRET_KEY=$(php -r 'echo base64_encode(random_bytes(32));')
-            cat > "$TARGET/config.php" <<PHP
+          # config.php wird bei jedem Deploy neu geschrieben; secret_key und Admin-Passwort bleiben erhalten.
+          # Online-Zahlung: Stripe im Testmodus mit dem Forgejo-Secret STRIPE_TEST_SECRET_KEY (fehlt es, kann der Testschlüssel
+          # in der Nutzerverwaltung eingetragen werden), sevDesk immer als Simulation – auf Staging entstehen keine echten Rechnungen.
+          TARGET_CONFIG="$TARGET/config.php" php <<'PHP'
           <?php
-          // Staging: keine echten Zugangsdaten. Kalender = Radicale im Docker-Netz, Mails per mail() an das zentrale Mailpit (:8025).
-          return [
-              'base_url' => 'http://$CI_HOST:8096',
-              'secret_key' => '$SECRET_KEY',
+          $file = getenv('TARGET_CONFIG');
+          $old = is_file($file) ? require $file : [];
+          $old = is_array($old) ? $old : [];
+          $stripe = trim((string) getenv('STRIPE_KEY'));
+          if ($stripe !== '' && !preg_match('/^(sk|rk)_test_/', $stripe)) {
+              fwrite(STDERR, "STRIPE_TEST_SECRET_KEY ist kein Testschlüssel – auf Staging nur sk_test_/rk_test_.\n");
+              exit(1);
+          }
+          $config = [
+              'base_url' => 'http://' . getenv('CI_HOST') . ':8096',
+              'secret_key' => $old['secret_key'] ?? base64_encode(random_bytes(32)),
               'caldav' => ['user' => 'buchung', 'password' => 'staging'],
               'mail' => ['test_mode' => false, 'sender' => 'termine@staging.invalid'],
-              'admin' => ['user' => 'admin', 'password_hash' => ''],
+              'admin' => ['user' => 'admin', 'password_hash' => $old['admin']['password_hash'] ?? ''],
+              'payments' => ['stripe_key' => $stripe, 'sevdesk_api_url' => 'simulation'],
           ];
+          file_put_contents($file, "<?php\n// Staging: keine echten Zugangsdaten. Kalender = Radicale, Mails per mail() an Mailpit (:8025), Stripe Testmodus, sevDesk simuliert.\n"
+              . "// Wird bei jedem Deploy aus der Pipeline neu geschrieben (secret_key und Admin-Passwort bleiben).\nreturn " . var_export($config, true) . ";\n");
+          echo 'Staging-Konfiguration geschrieben, Stripe: ' . ($stripe !== '' ? 'Testschlüssel aus Forgejo' : 'Schlüssel aus der Nutzerverwaltung, falls dort eingetragen') . "\n";
           PHP
-          fi
           # Beispiel-Aktion „demo“ anlegen, falls noch nicht vorhanden
           php "$TARGET/bin/demo.php" "http://staging-planbar-caldav:5232/buchung/termine/"
-          # Beispiel-Veranstaltung „demo-veranstaltung“ (wird in die Zukunft verschoben, wenn sie vorbei ist)
+          # Beispiel-Veranstaltungen „demo-veranstaltung“ und „demo-seminar“ (25 €; werden in die Zukunft verschoben, wenn sie vorbei sind)
           php "$TARGET/bin/demo-event.php"
+          # Hintergrundlauf einmal (Staging hat keinen Worker-Dienst): offene Test-Zahlungen abgleichen, Rechnungen der Simulation
+          php "$TARGET/bin/worker.php" -v
           chown -R 33:33 "$TARGET" # www-data
       - name: Seiten antworten
         env:
@@ -117,7 +132,7 @@ jobs:
         run: |
           [ -n "$CI_HOST" ] || { echo "::error::Forgejo-Variable CI_HOST fehlt (Adresse des CI-Servers, unter Einstellungen → Actions → Variablen)"; exit 1; }
           B="http://$CI_HOST:8096"
-          for page in / /demo /demo-veranstaltung /api/events.php /admin/ /planer/ /assets/style.css /assets/admin.css /assets/admin.js /assets/booking.js; do
+          for page in / /demo /demo-veranstaltung /demo-seminar /api/events.php /admin/ /planer/ /assets/style.css /assets/admin.css /assets/admin.js /assets/booking.js; do
             curl -fsS -o /dev/null -w "%{http_code} $page\n" "$B$page"
           done
           for page in /gibt-es-nicht /storno.php?t=ungueltig /src/bootstrap.php /config.php /config.php.v1 /image.php?n=../config.php; do
@@ -125,6 +140,9 @@ jobs:
             echo "$code $page"
             [ "$code" = 404 ] || [ "$code" = 403 ] || exit 1
           done
+          code=$(curl -s -o /dev/null -w "%{http_code}" "$B/api/stripe-webhook.php"); echo "$code /api/stripe-webhook.php (GET)"; [ "$code" = 405 ] || exit 1
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H 'Stripe-Signature: t=1,v1=00' -d '{}' "$B/api/stripe-webhook.php"); echo "$code /api/stripe-webhook.php (ohne gültige Signatur)"
+          [ "$code" = 400 ] || [ "$code" = 503 ] || exit 1
           # Terminauswahl der Demo-Aktion lädt (Kalender erreichbar, Fragen-Schritt gültig)
           html=$(curl -fsS -X POST "$B/demo" --data-urlencode "target=appointment" \
             --data-urlencode "f[1]=Mietergespräch und Bestandsaufnahme der Wohnung")
@@ -134,5 +152,17 @@ jobs:
           curl -fsS "$B/api/events.php" | grep -q '"slug": "demo-veranstaltung"' || { echo "Demo-Veranstaltung fehlt in /api/events.php"; exit 1; }
           curl -fsS "$B/demo-veranstaltung" | grep -q '<h2>Anmeldung</h2>' || { echo "Anmeldeformular der Demo-Veranstaltung fehlt"; exit 1; }
           curl -fsS -D - -o /dev/null "$B/api/events.php" | grep -qi '^access-control-allow-origin: \*' || { echo "CORS-Header fehlt"; exit 1; }
+          # Online-Zahlung: Anmeldeseite des bezahlten Beispiels; mit Stripe-Testschlüssel führt die Anmeldung zur Zahlseite von Stripe
+          page=$(curl -fsS "$B/demo-seminar")
+          echo "$page" | grep -q '25 € pro Person' || { echo "Preis der Demo-Seminar-Seite fehlt"; exit 1; }
+          if echo "$page" | grep -q '<h3>Rechnungsanschrift</h3>'; then
+            loc=$(curl -sS -o /dev/null -w '%{redirect_url}' -X POST "$B/demo-seminar" --data-urlencode "target=register" --data-urlencode "t=$(( $(date +%s) - 30 ))" \
+              --data-urlencode "name=CI Test" --data-urlencode "email=ci@example.invalid" --data-urlencode "persons=1" --data-urlencode "privacy=yes" \
+              --data-urlencode "f[$(echo "$page" | grep -o 'name="f\[[0-9]*\]"' | head -1 | tr -dc '0-9')]=Ich möchte mich informieren" \
+              --data-urlencode "b_street=Musterweg 1" --data-urlencode "b_postal_code=12345" --data-urlencode "b_city=Musterstadt" --data-urlencode "b_country=Deutschland")
+            case "$loc" in https://checkout.stripe.com/*) echo "Online-Zahlung: Weiterleitung zu Stripe (Testmodus) klappt" ;; *) echo "Keine Weiterleitung zu Stripe: $loc"; exit 1 ;; esac
+          else
+            echo "Online-Zahlung auf Staging nicht eingerichtet (kein Stripe-Testschlüssel) – Anmeldung mit Zahlung nicht geprüft"
+          fi
           echo "Online: $B/demo"
           echo "Veranstaltung: $B/demo-veranstaltung · Liste: $B/api/events.php"

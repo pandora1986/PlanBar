@@ -293,9 +293,9 @@ if (!extension_loaded('pdo_sqlite')) {
     check('Migration: Datei heißt planbar.sqlite', [is_file("$tmp/planbar.sqlite"), is_file("$tmp/termine.sqlite")], [true, false]);
     $new = new PDO("sqlite:$tmp/planbar.sqlite");
     $col = fn (string $sql) => $new->query($sql)->fetchAll(PDO::FETCH_COLUMN);
-    check('Migration: Version', (int) $new->query('PRAGMA user_version')->fetchColumn(), 6);
+    check('Migration: Version', (int) $new->query('PRAGMA user_version')->fetchColumn(), 7);
     check('Migration: Tabellen', $col("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"),
-        ['bookings', 'event_types', 'events', 'fields', 'settings', 'templates', 'throttle', 'time_windows', 'users']);
+        ['bookings', 'event_types', 'events', 'fields', 'payments', 'settings', 'sevdesk_contacts', 'stripe_events', 'templates', 'throttle', 'time_windows', 'users']);
     check('Migration: bestehende Aktionen sind Terminaktionen', $col('SELECT DISTINCT kind FROM event_types'), ['appointment']);
     check('Migration v4: Anmeldenamen (Doppelte und Konten ohne E-Mail behalten den alten)',
         $new->query('SELECT id, username FROM users ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR),
@@ -313,7 +313,7 @@ if (!extension_loaded('pdo_sqlite')) {
         ['accent' => '#112233', 'header_style' => 'bar', 'button_uppercase' => 1, 'css' => '.karte{color:red}']);
     check('Migration: Drosselung geleert', (int) $new->query('SELECT COUNT(*) FROM throttle')->fetchColumn(), 0);
     check('Migration: Indizes', $col("SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%' ORDER BY name"),
-        ['bookings_time', 'event_types_user', 'events_start', 'throttle_idx']);
+        ['bookings_time', 'event_types_user', 'events_start', 'payments_intent', 'payments_session', 'payments_status', 'throttle_idx']);
     $new = null;
     check('Migration: zweiter Start ändert nichts', $openDb($tmp), [0, '']);
     $removeDir($tmp);
@@ -324,7 +324,7 @@ if (!extension_loaded('pdo_sqlite')) {
     check('Neue Datenbank: läuft ohne Fehler', $openDb($tmp), [0, '']);
     $new = new PDO("sqlite:$tmp/planbar.sqlite");
     check('Neue Datenbank: Version und Vorlagen', [(int) $new->query('PRAGMA user_version')->fetchColumn(),
-        (int) $new->query('SELECT COUNT(*) FROM templates')->fetchColumn()], [6, 2]);
+        (int) $new->query('SELECT COUNT(*) FROM templates')->fetchColumn()], [7, 2]);
     $new = null;
     $removeDir($tmp);
 }
@@ -407,6 +407,49 @@ check('Absage nicht möglich: keine Frist', [Booking::cancelDeadline($bk, ['canc
 check('Absage: schon stornierte Buchung nie', Booking::cancelPossible(['status' => 'cancelled'] + $bk, ['cancel_hours' => 0], 0), false);
 $dst = ['status' => 'confirmed', 'start' => $ts('2027-03-28 10:00')]; // Tag der Zeitumstellung
 check('Absage Vortag: auch am Tag der Zeitumstellung Mitternacht', Booking::cancelDeadline($dst, $dayBefore), $ts('2027-03-28 00:00'));
+
+// --- Online-Zahlung (ohne Datenbank)
+$secret = 'whsec_' . str_repeat('s', 24);
+$body = '{"id":"evt_1"}';
+check('Stripe-Signatur: gültig', Stripe::verifySignature($body, Stripe::signatureHeader($body, $secret, 1000), $secret, 1100), true);
+check('Stripe-Signatur: verändert, falsches Geheimnis, zu alt, leer', [
+    Stripe::verifySignature($body . ' ', Stripe::signatureHeader($body, $secret, 1000), $secret, 1000),
+    Stripe::verifySignature($body, Stripe::signatureHeader($body, 'whsec_anders', 1000), $secret, 1000),
+    Stripe::verifySignature($body, Stripe::signatureHeader($body, $secret, 1000), $secret, 1000 + 301),
+    Stripe::verifySignature($body, '', $secret, 1000),
+], [false, false, false, false]);
+check('Stripe-Signatur: mehrere v1, eine passt', Stripe::verifySignature($body, 't=1000,v1=abc,' . substr(Stripe::signatureHeader($body, $secret, 1000), 7), $secret, 1000), true);
+check('Stripe-Schlüssel erkennen', [Stripe::looksValid('rk_live_' . str_repeat('A', 30)), Stripe::looksValid('pk_test_' . str_repeat('A', 30)), Stripe::isTestKey('sk_test_x'), Stripe::isRestrictedKey('rk_live_x')],
+    [true, false, true, true]);
+check('Schlüssel nur maskiert anzeigen', [Payments::mask('rk_live_51Ab1234'), Payments::mask('whsec_abcWXYZ')], ['rk_live_…1234', 'whsec_…WXYZ']);
+check('Name für sevDesk teilen', [Sevdesk::splitName('Anna Maria Muster'), Sevdesk::splitName('Cher')], [['Anna Maria', 'Muster'], ['Cher', '']]);
+check('Rechnungsanschrift: Pflichtfelder', array_keys(Payments::billingErrors(Payments::billingFrom([]))), ['street', 'postal_code', 'city']);
+check('Rechnungsanschrift: Ausland, USt-IdNr.', [
+    Payments::billingErrors(Payments::billingFrom(['street' => 'Gasse 1', 'postal_code' => '1010', 'city' => 'Wien', 'country' => 'Österreich', 'vat_id' => 'ATU12345678'])),
+    array_keys(Payments::billingErrors(Payments::billingFrom(['street' => 'Weg 1', 'postal_code' => '1234', 'city' => 'Ort', 'vat_id' => 'kaputt']))),
+], [[], ['postal_code', 'vat_id']]);
+$inv = Sevdesk::invoicePayload(['contact' => '7', 'contact_person' => '2', 'payment_method' => '3', 'tax_rate' => 19, 'invoice_date' => $ts('2027-01-05 10:00'),
+    'paid_at' => $ts('2027-01-05 09:59'), 'title' => 'Seminar', 'name' => 'Anna Muster', 'event_start' => $ts('2027-02-01 19:00'), 'event_end' => $ts('2027-02-01 21:00'),
+    'persons' => 2, 'unit_cents' => 2500, 'company' => '', 'vat_id' => '', 'street' => 'Weg 1', 'postal_code' => '83607', 'city' => 'Holzkirchen', 'country' => 'Deutschland']);
+check('Rechnung: Datum, Leistungsdatum, brutto, Steuer', [$inv['invoice']['invoiceDate'], $inv['invoice']['deliveryDate'], $inv['invoice']['showNet'], $inv['invoice']['taxRule']['id'], $inv['invoice']['invoiceType']],
+    ['2027-01-05', '2027-01-05', '0', 1, 'RE']);
+check('Rechnung: Position mit Veranstaltungstag', [$inv['invoicePosSave'][0]['name'], $inv['invoicePosSave'][0]['quantity'], $inv['invoicePosSave'][0]['price']], ['Teilnahme Seminar am 01.02.2027', 2, 25.0]);
+check('Rechnung: Fußtext als HTML mit Zahldatum', str_contains($inv['invoice']['footText'], 'am 05.01.2027') && !str_contains($inv['invoice']['footText'], "\n"), true);
+check('Aufträge: Reihenfolge Rechnung, dann Gutschrift', [
+    Payments::nextStep(['status' => 'paid', 'invoice_step' => '', 'credit_step' => '']),
+    Payments::nextStep(['status' => 'paid', 'invoice_step' => 'sent', 'credit_step' => '']),
+    Payments::nextStep(['status' => 'paid', 'invoice_step' => 'done', 'credit_step' => '']),
+    Payments::nextStep(['status' => 'refunded', 'invoice_step' => 'done', 'credit_step' => '']),
+    Payments::nextStep(['status' => 'refunded', 'invoice_step' => 'contact', 'credit_step' => '']),
+    Payments::nextStep(['status' => 'open', 'invoice_step' => '', 'credit_step' => '']),
+], ['contact', 'book', null, 'credit', 'skip_invoice', null]);
+
+if (!extension_loaded('pdo_sqlite')) {
+    echo "(Zahlungs-Szenario übersprungen: pdo_sqlite fehlt in diesem PHP)\n";
+} else {
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/payments_db.php') . ' 2>&1', $payOutput, $payRc);
+    check('Zahlungs-Szenario (tests/payments_db.php)', [$payRc, implode("\n", $payOutput)], [0, '']);
+}
 
 if (!extension_loaded('pdo_sqlite')) {
     echo "(Veranstaltungs-Szenario übersprungen: pdo_sqlite fehlt in diesem PHP)\n";

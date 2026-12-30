@@ -28,10 +28,13 @@ final class Event
         return Db::one('SELECT * FROM events WHERE event_type_id = ?', [$eventTypeId]);
     }
 
-    /** Belegte Plätze = Personen aller bestätigten Anmeldungen. */
+    /** Diese Anmeldungen belegen Plätze: bestätigte und solche, deren Online-Zahlung noch läuft. */
+    public const SEAT_STATUSES = "('confirmed', 'pending_payment')";
+
+    /** Belegte Plätze = Personen aller bestätigten oder in Zahlung befindlichen Anmeldungen. */
     public static function taken(int $eventTypeId): int
     {
-        return (int) Db::value("SELECT COALESCE(SUM(persons), 0) FROM bookings WHERE event_type_id = ? AND status = 'confirmed'", [$eventTypeId]);
+        return (int) Db::value('SELECT COALESCE(SUM(persons), 0) FROM bookings WHERE event_type_id = ? AND status IN ' . self::SEAT_STATUSES, [$eventTypeId]);
     }
 
     public static function free(array $event, int $taken): int
@@ -173,7 +176,7 @@ final class Event
     public static function publicList(int $now): array
     {
         $rows = Db::all("SELECT e.*, a.id, a.slug, a.title, a.intro,
-                (SELECT COALESCE(SUM(b.persons), 0) FROM bookings b WHERE b.event_type_id = a.id AND b.status = 'confirmed') AS taken
+                (SELECT COALESCE(SUM(b.persons), 0) FROM bookings b WHERE b.event_type_id = a.id AND b.status IN ('confirmed', 'pending_payment')) AS taken
             FROM events e JOIN event_types a ON a.id = e.event_type_id
             WHERE a.kind = 'event' AND e.status IN ('published', 'cancelled') AND e.end > ?
             ORDER BY e.start, a.id", [$now]);
@@ -198,7 +201,7 @@ final class Event
      * @param list<array{0:string,1:string}> $answers
      * @throws RegistrationNotPossible
      */
-    public static function register(array $eventType, string $name, string $email, int $persons, array $answers): array
+    public static function register(array $eventType, string $name, string $email, int $persons, array $answers, bool $withPayment = false): array
     {
         $pdo = Db::pdo();
         // inTransaction() erkennt ein per exec() gestartetes BEGIN nicht (PHP 8.3), daher eigener Merker
@@ -227,7 +230,8 @@ final class Event
                 'answers' => json_encode($answers, JSON_UNESCAPED_UNICODE),
                 'uid' => Booking::uidPrefix($eventType) . bin2hex(random_bytes(10)) . '@planbar',
                 'token' => random(24),
-                'status' => 'confirmed',
+                // Mit Online-Zahlung: Platz reserviert, bestätigt wird erst nach der Zahlung (Payments)
+                'status' => $withPayment ? 'pending_payment' : 'confirmed',
                 'calendar_status' => 'off',
                 'persons' => $persons,
                 'created' => time(),
@@ -241,7 +245,9 @@ final class Event
             throw $e;
         }
         $booking = Db::one('SELECT * FROM bookings WHERE id = ?', [$id]);
-        Booking::sendMails($booking, $eventType, 'new');
+        if (!$withPayment) {
+            Booking::sendMails($booking, $eventType, 'new');
+        }
         return $booking;
     }
 
@@ -249,9 +255,12 @@ final class Event
     public static function cancelEvent(array $eventType): int
     {
         Db::execute("UPDATE events SET status = 'cancelled', updated = ? WHERE event_type_id = ?", [time(), (int) $eventType['id']]);
+        foreach (Db::all("SELECT * FROM bookings WHERE event_type_id = ? AND status = 'pending_payment'", [(int) $eventType['id']]) as $b) {
+            Payments::onCancel($b, true); // laufende Zahlung beenden
+        }
         $list = Db::all("SELECT * FROM bookings WHERE event_type_id = ? AND status = 'confirmed'", [(int) $eventType['id']]);
         foreach ($list as $b) {
-            Booking::cancel($b, $eventType, true, true, 'event_cancelled');
+            Booking::cancel($b, $eventType, true, true, 'event_cancelled', true);
         }
         return count($list);
     }

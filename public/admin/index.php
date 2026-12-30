@@ -330,6 +330,12 @@ const SETTINGS = [
     'privacy_url' => ['Datenschutz-Adresse', 'Wenn gesetzt, muss vor der Buchung den Datenschutzhinweisen zugestimmt werden.'],
 ];
 
+if ($s === 'settings' && $post && isset($_POST['payments'])) {
+    require __DIR__ . '/../../src/admin_payments.php';
+    admin_payments_save();
+    redirect('?s=settings#zahlung');
+}
+
 if ($s === 'settings' && $post) {
     if (isset($_POST['test_mail'])) {
         $to = trim((string) ($_POST['test_mail_to'] ?? ''));
@@ -513,6 +519,9 @@ if ($s === 'settings') {
         . 'Leer = nur unter der eigenen Adresse. Die Buchungsseiten dürfen immer überall eingebettet werden.'
         . ($fromConfig ? ' Zusätzlich aus der Konfiguration: ' . e(implode(', ', $fromConfig)) . '.' : '') . '</p></div>'
         . '<div class="leiste"><button class="knopf primaer" type="submit">Speichern</button></div></form>';
+
+    require __DIR__ . '/../../src/admin_payments.php';
+    $html .= admin_payments_html();
 
     // Systemstatus
     $cfg = config();

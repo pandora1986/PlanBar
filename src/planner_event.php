@@ -324,7 +324,7 @@ function planner_event_page(?array $form = null): void
     $html .= '<section class="block"><h2>Plätze, Preis und Anmeldung</h2><div class="raster4">'
         . $field('capacity', 'Plätze', $input('capacity', 'number', ' min="1" max="1000" required'), $taken > 0 ? "Belegt: $taken" : '')
         . $field('max_persons', 'Personen je Anmeldung', $input('max_persons', 'number', ' min="1" max="20" required'), 'Höchstens so viele Personen kann jemand auf einmal anmelden.')
-        . $field('price', 'Preis pro Person (€)', $input('price', 'text', ' inputmode="decimal"'), '0 = kostenfrei. Online-Zahlung folgt; bis dahin den Zahlungsweg im Bestätigungstext nennen.')
+        . $field('price', 'Preis pro Person (€)', $input('price', 'text', ' inputmode="decimal"'), Payments::active() ? '0 = kostenfrei. Mit Preis melden sich Teilnehmer nur mit Online-Zahlung an' . (Payments::testMode() ? ' (Testmodus)' : '') . '.' : '0 = kostenfrei. Online-Zahlung ist nicht eingerichtet (Nutzerverwaltung → Einstellungen); den Zahlungsweg dann im Bestätigungstext nennen.')
         . $field('price_note', 'Im Preis enthalten (optional)', $input('price_note', 'text', ' maxlength="200" placeholder="z. B. Unterlagen und Getränk"'))
         . $field('deadline_date', 'Anmeldeschluss (optional)', $input('deadline_date', 'date'), 'Ohne Angabe: bis Beginn.')
         . $field('cancel_hours', 'Online-Absage durch Teilnehmer', $cancelSelect)
