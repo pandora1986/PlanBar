@@ -122,7 +122,7 @@ Für Veranstaltungen mit Preis: Teilnehmer bezahlen bei der Anmeldung über Stri
 
 **Einrichtung** (Nutzerverwaltung → *Einstellungen* → *Zahlung und Rechnung*):
 
-1. **Stripe-Schlüssel:** Im Stripe-Dashboard unter *Entwickler → API-Schlüssel* einen **eingeschränkten Schlüssel** anlegen (`rk_live_…`) mit den Rechten Checkout Sessions: Schreiben, PaymentIntents: Lesen, Refunds: Schreiben, Charges: Lesen. PlanBar prüft ihn beim Speichern und zeigt danach nur die letzten vier Zeichen.
+1. **Stripe-Schlüssel:** Im Stripe-Dashboard unter *Entwickler → API-Schlüssel* einen **eingeschränkten Schlüssel** anlegen (`rk_live_…`) mit den Rechten Checkout Sessions: Schreiben, PaymentIntents: Lesen, Refunds: Schreiben. PlanBar prüft ihn beim Speichern und zeigt danach nur die letzten vier Zeichen.
 2. **Webhook:** Im Stripe-Dashboard unter *Entwickler → Webhooks* einen Endpunkt `https://<adresse>/api/stripe-webhook.php` anlegen mit den Ereignissen `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` und `charge.refunded`, dann das Geheimnis `whsec_…` eintragen. Ohne Webhook funktioniert es auch: PlanBar fragt bei der Rückkehr des Kunden und jede Minute im Hintergrund selbst bei Stripe nach.
 3. **Belege von Stripe abschalten:** *Einstellungen → Geschäft → Kunden-E-Mails → Erfolgreiche Zahlungen* aus, sonst bekommt der Kunde zusätzlich zur Rechnung einen Stripe-Beleg.
 4. **sevDesk-Token** eintragen (sevDesk → Einstellungen → Benutzer). Die Seite zeigt den Firmennamen des Kontos zur Kontrolle. Danach Zahlungsart (z. B. „Online-Zahlung“), Verrechnungskonto (Offline-Konto „Stripe“ in sevDesk anlegen), Ansprechpartner und Steuersatz wählen.

@@ -140,7 +140,7 @@ Global in der **Nutzerverwaltung** (`/admin/` → *Einstellungen → Zahlung und
 
 | Einstellung | Inhalt |
 |---|---|
-| Stripe-Schlüssel | Eingeschränkter Schlüssel (`rk_live_…` bzw. `rk_test_…`) nur mit den nötigen Rechten: Checkout Sessions schreiben, PaymentIntents lesen, Refunds schreiben, Charges lesen. Leer = Modul aus. |
+| Stripe-Schlüssel | Eingeschränkter Schlüssel (`rk_live_…` bzw. `rk_test_…`) nur mit den nötigen Rechten: Checkout Sessions schreiben, PaymentIntents lesen, Refunds schreiben. Leer = Modul aus. |
 | Stripe-Webhook-Geheimnis | `whsec_…` des Webhook-Endpunkts |
 | sevDesk-Token | API-Token des sevDesk-Kontos. Er hat vollen Kontozugriff, eingeschränkte Rechte bietet sevDesk nicht. Leer = keine automatische Rechnung. |
 | Zahlungsart, Verrechnungskonto | Auswahllisten, die PlanBar nach dem Speichern des Tokens aus sevDesk lädt (`GET /PaymentMethod`, `GET /CheckAccount`) |
