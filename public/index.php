@@ -17,7 +17,7 @@ if ($slug === '') {
     $list = setting('overview') === '1' ? Db::all('SELECT * FROM event_types WHERE active = 1 ORDER BY title') : [];
     $html = '<h1>Online-Terminbuchung</h1>';
     if ($list) {
-        $html .= '<ul class="aktionsliste">';
+        $html .= '<ul class="action-list">';
         foreach ($list as $a) {
             $html .= '<li><a href="' . e(event_type_url($a)) . '">' . e($a['title']) . '</a></li>';
         }
@@ -66,16 +66,16 @@ if (isset($_GET['done'])) {
     if (!$b) {
         redirect(event_type_url($eventType));
     }
-    $html = '<div class="erfolg-symbol" aria-hidden="true">✓</div>'
+    $html = '<div class="success-icon" aria-hidden="true">✓</div>'
         . '<h1>Ihr Termin ist gebucht</h1>'
         . '<p>Eine Bestätigung mit allen Angaben wurde an <strong>' . e($b['email']) . '</strong> gesendet.</p>'
-        . '<dl class="uebersicht"><dt>Termin</dt><dd>' . e(slot_text((int) $b['start'], (int) $b['end'])) . '</dd>'
+        . '<dl class="summary"><dt>Termin</dt><dd>' . e(slot_text((int) $b['start'], (int) $b['end'])) . '</dd>'
         . (trim((string) $eventType['location']) !== '' ? '<dt>Ort</dt><dd>' . nl2br(e($eventType['location'])) . '</dd>' : '')
         . '<dt>Anliegen</dt><dd>' . e($eventType['title']) . '</dd></dl>'
         . paragraph((string) $eventType['confirmation'])
-        . '<div class="aktionen links"><a class="knopf" href="' . e(event_type_url($eventType) . '?ics=' . rawurlencode($b['token'])) . '">In meinen Kalender übernehmen</a></div>';
+        . '<div class="actions left"><a class="btn" href="' . e(event_type_url($eventType) . '?ics=' . rawurlencode($b['token'])) . '">In meinen Kalender übernehmen</a></div>';
     if (Booking::cancelPossible($b, $eventType)) {
-        $html .= '<p class="klein">Falls Sie den Termin nicht wahrnehmen können, können Sie ihn über den Link in der Bestätigungsmail absagen.</p>';
+        $html .= '<p class="small">Falls Sie den Termin nicht wahrnehmen können, können Sie ihn über den Link in der Bestätigungsmail absagen.</p>';
     }
     page('Termin gebucht', $html);
     exit;
@@ -86,7 +86,7 @@ $questions = array_values(array_filter($allFields, fn ($f) => $f['step'] === 'qu
 $dataFields = array_values(array_filter($allFields, fn ($f) => $f['step'] !== 'questions'));
 
 $post = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
-$values = Fields::values($allFields, $post ? (array) ($_POST['f'] ?? []) : []);
+$values = Fields::values($allFields, $post ? (array) ($_POST['answers'] ?? []) : []);
 $slot = $post ? (int) ($_POST['slot'] ?? 0) : 0;
 $name = $post ? (string) Fields::value(['type' => 'text'], $_POST['name'] ?? '') : '';
 $email = $post ? mb_substr(trim((string) ($_POST['email'] ?? '')), 0, 200) : '';
@@ -201,19 +201,19 @@ $state = function (string $shown) use ($questions, $dataFields, $values, $slot, 
 
 $first = array_key_first($steps) === $target;
 $header = $first
-    ? '<h1>' . e($eventType['title']) . '</h1><div class="einleitung">' . paragraph((string) $eventType['intro']) . '</div>'
-    : '<p class="ueberzeile">' . e($eventType['title']) . '</p>';
+    ? '<h1>' . e($eventType['title']) . '</h1><div class="intro">' . paragraph((string) $eventType['intro']) . '</div>'
+    : '<p class="overline">' . e($eventType['title']) . '</p>';
 $errorsBox = '';
 if ($errors) {
-    $errorsBox = '<div class="meldung fehler" role="alert">'
+    $errorsBox = '<div class="alert error" role="alert">'
         . e($errors['general'] ?? 'Bitte prüfen Sie die markierten Angaben.') . '</div>';
 }
 if ($note !== '') {
-    $errorsBox .= '<div class="meldung warnung" role="alert">' . e($note) . '</div>';
+    $errorsBox .= '<div class="alert warning" role="alert">' . e($note) . '</div>';
 }
-$formStart = '<form method="post" action="' . e(event_type_url($eventType)) . '" class="buchung">';
+$formStart = '<form method="post" action="' . e(event_type_url($eventType)) . '" class="booking">';
 $back = function (string $after): string {
-    return '<button type="submit" name="target" value="' . e($after) . '" class="knopf" formnovalidate>Zurück</button>';
+    return '<button type="submit" name="target" value="' . e($after) . '" class="btn" formnovalidate>Zurück</button>';
 };
 
 $html = $header . $errorsBox;
@@ -224,7 +224,7 @@ switch ($target) {
         foreach ($questions as $f) {
             $html .= Fields::html($f, $values[(int) $f['id']] ?? '', $errors[(int) $f['id']] ?? null);
         }
-        $html .= '<div class="aktionen"><button type="submit" name="target" value="appointment" class="knopf primaer">Weiter</button></div></form>';
+        $html .= '<div class="actions"><button type="submit" name="target" value="appointment" class="btn primary">Weiter</button></div></form>';
         break;
 
     case 'appointment':
@@ -246,15 +246,15 @@ switch ($target) {
         }
         $html .= $formStart . $state('appointment') . '<input type="hidden" name="target" value="data">';
         if ($calendarErrors) {
-            $html .= '<div class="meldung fehler">Die freien Termine können im Moment nicht geladen werden. Bitte versuchen Sie es in einigen Minuten noch einmal.</div>'
+            $html .= '<div class="alert error">Die freien Termine können im Moment nicht geladen werden. Bitte versuchen Sie es in einigen Minuten noch einmal.</div>'
                 . paragraph(setting('contact_note'));
         } elseif (!$free) {
-            $html .= '<div class="meldung">Zurzeit sind keine Termine frei.</div>' . paragraph(setting('contact_note'));
+            $html .= '<div class="alert">Zurzeit sind keine Termine frei.</div>' . paragraph(setting('contact_note'));
         } else {
             $html .= slot_picker_html($free, $slot, (string) ($_POST['day'] ?? ''), (string) ($_POST['month'] ?? ''), (int) $eventType['seats'] > 1);
         }
         if ($questions) {
-            $html .= '<div class="aktionen">' . $back('questions') . '</div>';
+            $html .= '<div class="actions">' . $back('questions') . '</div>';
         }
         $html .= '</form>';
         break;
@@ -262,8 +262,8 @@ switch ($target) {
     case 'data':
         $html .= '<h1>Ihre Daten</h1>' . $formStart . $state('data')
             // Enter-Taste soll „Weiter“ auslösen (erster Submit-Knopf im Formular)
-            . '<button type="submit" name="target" value="review" class="standard-knopf" tabindex="-1" aria-hidden="true">Weiter</button>'
-            . '<p class="gewaehlt">Ihr Termin: <strong>' . e(slot_text($slot, $slot + (int) $eventType['duration'] * 60)) . '</strong>'
+            . '<button type="submit" name="target" value="review" class="default-btn" tabindex="-1" aria-hidden="true">Weiter</button>'
+            . '<p class="chosen">Ihr Termin: <strong>' . e(slot_text($slot, $slot + (int) $eventType['duration'] * 60)) . '</strong>'
             . ' <button type="submit" name="target" value="appointment" class="link" formnovalidate>ändern</button></p>';
         $html .= Fields::html(['id' => 0, 'name' => 'name', 'type' => 'text', 'label' => 'Vor- und Nachname', 'required' => 1, 'note' => '', 'options' => '', 'autocomplete' => 'name'], $name, $errors['name'] ?? null);
         $html .= Fields::html(['id' => 0, 'name' => 'email', 'type' => 'email', 'label' => 'E-Mail-Adresse', 'required' => 1, 'note' => 'An diese Adresse senden wir die Terminbestätigung.', 'options' => ''], $email, $errors['email'] ?? null);
@@ -273,18 +273,18 @@ switch ($target) {
         // Spam-Falle: für Menschen unsichtbar
         $html .= '<div class="hp" aria-hidden="true"><label>Webseite <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>';
         if ($privacyUrl !== '') {
-            $html .= '<div class="feld' . (isset($errors['privacy']) ? ' hat-fehler' : '') . '"><label class="wahl-option einzel"><input type="checkbox" name="privacy" value="yes" required'
-                . ($privacy ? ' checked' : '') . '> <span>Ich habe die <a href="' . e($privacyUrl) . '" target="_blank" rel="noopener">Datenschutzhinweise</a> gelesen und bin mit der Verarbeitung meiner Angaben zur Terminvereinbarung einverstanden. <span class="pflicht">*</span></span></label>'
-                . (isset($errors['privacy']) ? '<p class="feld-fehler">' . e($errors['privacy']) . '</p>' : '') . '</div>';
+            $html .= '<div class="field' . (isset($errors['privacy']) ? ' has-error' : '') . '"><label class="choice-option single"><input type="checkbox" name="privacy" value="yes" required'
+                . ($privacy ? ' checked' : '') . '> <span>Ich habe die <a href="' . e($privacyUrl) . '" target="_blank" rel="noopener">Datenschutzhinweise</a> gelesen und bin mit der Verarbeitung meiner Angaben zur Terminvereinbarung einverstanden. <span class="required">*</span></span></label>'
+                . (isset($errors['privacy']) ? '<p class="field-error">' . e($errors['privacy']) . '</p>' : '') . '</div>';
         }
-        $html .= '<p class="klein"><span class="pflicht">*</span> Pflichtangabe</p>'
-            . '<div class="aktionen">' . $back('appointment') . '<button type="submit" name="target" value="review" class="knopf primaer">Weiter</button></div></form>';
+        $html .= '<p class="small"><span class="required">*</span> Pflichtangabe</p>'
+            . '<div class="actions">' . $back('appointment') . '<button type="submit" name="target" value="review" class="btn primary">Weiter</button></div></form>';
         break;
 
     case 'review':
         $update = fn (string $after) => ' <button type="submit" name="target" value="' . $after . '" class="link" formnovalidate>ändern</button>';
         $html .= '<h1>Bitte prüfen Sie Ihre Angaben</h1>' . $formStart . $state('review')
-            . '<dl class="uebersicht">'
+            . '<dl class="summary">'
             . '<dt>Termin' . $update('appointment') . '</dt><dd>' . e(slot_text($slot, $slot + (int) $eventType['duration'] * 60)) . '</dd>';
         if (trim((string) $eventType['location']) !== '') {
             $html .= '<dt>Ort</dt><dd>' . nl2br(e($eventType['location'])) . '</dd>';
@@ -298,8 +298,8 @@ switch ($target) {
         foreach (Fields::answers($dataFields, $values) as [$label, $value]) {
             $html .= '<dt>' . e($label) . '</dt><dd>' . nl2br(e($value !== '' ? $value : '–')) . '</dd>';
         }
-        $html .= '</dl><div class="aktionen">' . $back('data')
-            . '<button type="submit" name="target" value="book" class="knopf primaer">Termin verbindlich buchen</button></div></form>';
+        $html .= '</dl><div class="actions">' . $back('data')
+            . '<button type="submit" name="target" value="book" class="btn primary">Termin verbindlich buchen</button></div></form>';
         break;
 }
 

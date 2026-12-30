@@ -18,7 +18,7 @@ final class Ical
     {
         $ics = str_replace(["\r\n", "\r"], "\n", $ics);
         $ics = preg_replace("/\n[ \t]/", '', $ics);
-        return array_values(array_filter(explode("\n", $ics), fn ($z) => $z !== ''));
+        return array_values(array_filter(explode("\n", $ics), fn ($line) => $line !== ''));
     }
 
     /** @return array{0:string,1:array<string,string>,2:string}|null [Name, Parameter, Wert] */
@@ -85,8 +85,8 @@ final class Ical
                 continue;
             }
             if ($name === 'END') {
-                $komp = array_pop($stack);
-                if ($komp === 'VEVENT' && $ev !== null) {
+                $component = array_pop($stack);
+                if ($component === 'VEVENT' && $ev !== null) {
                     $t = self::parse_slot($ev, $defaults);
                     if ($t !== null) {
                         $appointments[] = $t;
@@ -226,32 +226,32 @@ final class Ical
      */
     public static function calendar(array $t): string
     {
-        $z = [
+        $line = [
             'BEGIN:VCALENDAR',
             'VERSION:2.0',
             'PRODID:-//PlanBar//DE',
             'CALSCALE:GREGORIAN',
         ];
         if (!empty($t['method'])) {
-            $z[] = 'METHOD:' . $t['method'];
+            $line[] = 'METHOD:' . $t['method'];
         }
-        $z[] = 'BEGIN:VEVENT';
-        $z[] = 'UID:' . $t['uid'];
-        $z[] = 'DTSTAMP:' . self::utc(time());
-        $z[] = 'DTSTART:' . self::utc($t['start']);
-        $z[] = 'DTEND:' . self::utc($t['end']);
-        $z[] = 'SUMMARY:' . self::text($t['title']);
+        $line[] = 'BEGIN:VEVENT';
+        $line[] = 'UID:' . $t['uid'];
+        $line[] = 'DTSTAMP:' . self::utc(time());
+        $line[] = 'DTSTART:' . self::utc($t['start']);
+        $line[] = 'DTEND:' . self::utc($t['end']);
+        $line[] = 'SUMMARY:' . self::text($t['title']);
         if (($t['description'] ?? '') !== '') {
-            $z[] = 'DESCRIPTION:' . self::text($t['description']);
+            $line[] = 'DESCRIPTION:' . self::text($t['description']);
         }
         if (($t['location'] ?? '') !== '') {
-            $z[] = 'LOCATION:' . self::text($t['location']);
+            $line[] = 'LOCATION:' . self::text($t['location']);
         }
-        $z[] = 'STATUS:' . ($t['status'] ?? 'CONFIRMED');
-        $z[] = 'SEQUENCE:' . (int) ($t['sequence'] ?? 0);
-        $z[] = 'TRANSP:OPAQUE';
-        $z[] = 'END:VEVENT';
-        $z[] = 'END:VCALENDAR';
-        return implode("\r\n", array_map([self::class, 'fold'], $z)) . "\r\n";
+        $line[] = 'STATUS:' . ($t['status'] ?? 'CONFIRMED');
+        $line[] = 'SEQUENCE:' . (int) ($t['sequence'] ?? 0);
+        $line[] = 'TRANSP:OPAQUE';
+        $line[] = 'END:VEVENT';
+        $line[] = 'END:VCALENDAR';
+        return implode("\r\n", array_map([self::class, 'fold'], $line)) . "\r\n";
     }
 }

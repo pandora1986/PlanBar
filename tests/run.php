@@ -93,8 +93,8 @@ check('Dauer P1W', Ical::duration('P1W'), 604800);
 $from = Ical::calendar(['uid' => 'tb-1-x@terminbuchung', 'start' => $ts('2027-01-17 08:00'), 'end' => $ts('2027-01-17 08:45'),
     'title' => 'Mietergespräch: Müller, Hans', 'description' => str_repeat('Äöü ', 40) . "\nZeile 2; Ende", 'location' => 'Rodauer Weg 29']);
 $rowsOk = true;
-foreach (explode("\r\n", $from) as $z) {
-    $rowsOk = $rowsOk && strlen($z) <= 75;
+foreach (explode("\r\n", $from) as $row) {
+    $rowsOk = $rowsOk && strlen($row) <= 75;
 }
 check('alle Zeilen ≤ 75 Oktette', $rowsOk, true);
 check('UTF-8 nicht zerteilt', mb_check_encoding(str_replace("\r\n ", '', $from), 'UTF-8'), true);
@@ -148,11 +148,11 @@ check('Vorlage: unbekannte Schrift → system', $v['font'], 'system');
 check('Vorlage: Name und Logo-Adresse werden bemängelt', count($f), 2);
 [$v] = Templates::normalize(['name' => 'x', 'css' => '.a{color:red}</style><script>alert(1)</script>']);
 check('Vorlage: eigenes CSS kann <style> nicht verlassen', str_contains(Templates::css($v), '<'), false);
-$z = Templates::toRow(Templates::bundled()[0]);
-$back = Templates::fromRow(['id' => 7, 'name' => $z['name'], 'data' => $z['data']]);
+$row = Templates::toRow(Templates::bundled()[0]);
+$back = Templates::fromRow(['id' => 7, 'name' => $row['name'], 'data' => $row['data']]);
 check('Vorlage: Speichern und Laden verlustfrei', array_diff_key($back, ['id' => 1]), Templates::bundled()[0]);
 $css = Templates::css($back);
-check('Vorlage Modern: Königsblau', str_contains($css, '--akzent:#0601a5'), true);
+check('Vorlage Modern: Königsblau', str_contains($css, '--accent:#0601a5'), true);
 check('Vorlage Modern: Montserrat eingebunden', str_contains($css, 'fonts/Montserrat-600.woff'), true);
 check('Vorlage Modern: Balken und Zierleiste', str_contains($css, 'clip-path') && str_contains($css, 'h1::after'), true);
 foreach (Templates::bundled() as $m) {
@@ -162,7 +162,7 @@ foreach (['Montserrat-500.woff', 'Montserrat-600.woff', 'OpenSans-400.woff', 'Op
     check("Schriftdatei $font vorhanden", is_file(__DIR__ . "/../public/assets/fonts/$font"), true);
 }
 $sober = Templates::css(Templates::bundled()[1]);
-check('Vorlage Sachlich: Navy-Blau und Hanken Grotesk', str_contains($sober, '--akzent:#1c3b8e') && str_contains($sober, 'fonts/HankenGrotesk.woff2'), true);
+check('Vorlage Sachlich: Navy-Blau und Hanken Grotesk', str_contains($sober, '--accent:#1c3b8e') && str_contains($sober, 'fonts/HankenGrotesk.woff2'), true);
 check('Vorlage Sachlich: fette Überschriften', str_contains($sober, 'h1,h2{font-weight:700}'), true);
 
 // --- Terminauswahl (Kalender + Uhrzeiten)
@@ -174,22 +174,22 @@ $visible = function (string $h, string $kind): array {
     return $m[1];
 };
 $h = slot_picker_html($free);
-check('Terminwahl: ein Monat sichtbar (erster freier Monat)', $visible($h, 'monat'), ['2026-12']);
-check('Terminwahl: Monate von Dezember bis Januar', substr_count($h, 'class="monat"'), 2);
-check('Terminwahl: erster freier Tag gewählt', $visible($h, 'tag'), ['2026-12-07']);
+check('Terminwahl: ein Monat sichtbar (erster freier Monat)', $visible($h, 'month'), ['2026-12']);
+check('Terminwahl: Monate von Dezember bis Januar', substr_count($h, 'class="month"'), 2);
+check('Terminwahl: erster freier Tag gewählt', $visible($h, 'day'), ['2026-12-07']);
 check('Terminwahl: freie Tage als Knöpfe', substr_count($h, 'name="day"'), 3);
 check('Terminwahl: Uhrzeiten aller Tage enthalten', substr_count($h, 'name="slot"'), 4);
-check('Terminwahl: Dezember 2026 beginnt dienstags', str_contains($h, '<tbody><tr><td></td><td><span class="tag-leer">1</span>'), true);
-check('Terminwahl: Monatsnavigation vor', str_contains($h, 'name="month" value="2027-01" class="monat-nav vor"'), true);
+check('Terminwahl: Dezember 2026 beginnt dienstags', str_contains($h, '<tbody><tr><td></td><td><span class="day-empty">1</span>'), true);
+check('Terminwahl: Monatsnavigation vor', str_contains($h, 'name="month" value="2027-01" class="month-nav next"'), true);
 $h = slot_picker_html($free, 0, '2026-12-08');
-check('Terminwahl: Tag aus Formular', $visible($h, 'tag'), ['2026-12-08']);
+check('Terminwahl: Tag aus Formular', $visible($h, 'day'), ['2026-12-08']);
 $h = slot_picker_html($free, 0, '', '2027-01');
-check('Terminwahl: Monat aus Formular wählt dessen ersten freien Tag', [$visible($h, 'monat'), $visible($h, 'tag')], [['2027-01'], ['2027-01-12']]);
+check('Terminwahl: Monat aus Formular wählt dessen ersten freien Tag', [$visible($h, 'month'), $visible($h, 'day')], [['2027-01'], ['2027-01-12']]);
 $h = slot_picker_html($free, $ts('2026-12-08 09:00'));
-check('Terminwahl: Tag des gewählten Termins', $visible($h, 'tag'), ['2026-12-08']);
-check('Terminwahl: gewählter Termin markiert', substr_count($h, 'class="slot aktiv"'), 1);
+check('Terminwahl: Tag des gewählten Termins', $visible($h, 'day'), ['2026-12-08']);
+check('Terminwahl: gewählter Termin markiert', substr_count($h, 'class="slot active"'), 1);
 $h = slot_picker_html($free, 0, '1999-01-01', 'garbage');
-check('Terminwahl: ungültige Eingaben → erster freier Tag', [$visible($h, 'monat'), $visible($h, 'tag')], [['2026-12'], ['2026-12-07']]);
+check('Terminwahl: ungültige Eingaben → erster freier Tag', [$visible($h, 'month'), $visible($h, 'day')], [['2026-12'], ['2026-12-07']]);
 check('Terminwahl: Plätze nur bei mehreren', [str_contains(slot_picker_html($free, 0, '', '', true), '2 frei'), str_contains(slot_picker_html($free), ' frei</small>')], [true, false]);
 check('Terminwahl: ohne freie Termine leer', slot_picker_html([]), '');
 
@@ -204,8 +204,8 @@ check('Anmeldename = E-Mail klein und getrimmt', User::loginName('  Anna.Berger@
 // --- config.php im Docker-Image (Werte aus Umgebungsvariablen)
 $envOld = getenv();
 foreach (['PB_ADMIN_PASSWORD_HASH' => '$2y$10$abc/def', 'PB_MAIL_TEST_MODE' => 'false', 'PB_SMTP_PORT' => '465',
-    'PB_EMBED_ALLOWED' => 'https://a.example, https://b.example', 'PB_BASE_URL' => 'https://termine.example/'] as $k => $w) {
-    putenv("$k=$w");
+    'PB_EMBED_ALLOWED' => 'https://a.example, https://b.example', 'PB_BASE_URL' => 'https://termine.example/'] as $k => $value) {
+    putenv("$k=$value");
 }
 putenv('PB_SECRET_KEY');
 $dc = require __DIR__ . '/../deploy/config.env.php';
@@ -293,7 +293,7 @@ if (!extension_loaded('pdo_sqlite')) {
     check('Migration: Datei heißt planbar.sqlite', [is_file("$tmp/planbar.sqlite"), is_file("$tmp/termine.sqlite")], [true, false]);
     $new = new PDO("sqlite:$tmp/planbar.sqlite");
     $col = fn (string $sql) => $new->query($sql)->fetchAll(PDO::FETCH_COLUMN);
-    check('Migration: Version', (int) $new->query('PRAGMA user_version')->fetchColumn(), 8);
+    check('Migration: Version', (int) $new->query('PRAGMA user_version')->fetchColumn(), 9);
     check('Migration: Tabellen', $col("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"),
         ['bookings', 'event_types', 'events', 'fields', 'payments', 'settings', 'sevdesk_contacts', 'stripe_events', 'templates', 'throttle', 'time_windows', 'users']);
     check('Migration: bestehende Aktionen sind Terminaktionen', $col('SELECT DISTINCT kind FROM event_types'), ['appointment']);
@@ -308,9 +308,9 @@ if (!extension_loaded('pdo_sqlite')) {
     check('Migration: Zeitstempel der Absage', $col('SELECT cancelled FROM bookings WHERE id = 2'), [5]);
     check('Migration: Einstellungen', $new->query('SELECT name, value FROM settings ORDER BY name')->fetchAll(PDO::FETCH_KEY_PAIR),
         ['company' => 'Beispiel GmbH', 'embed_allowed' => 'https://cloud.example']);
-    check('Migration: Vorlage (Schlüssel und Kopfstil übersetzt, eigenes CSS unverändert)',
+    check('Migration: Vorlage (Schlüssel, Kopfstil und Klassen im eigenen CSS übersetzt)',
         json_decode((string) $new->query('SELECT data FROM templates')->fetchColumn(), true),
-        ['accent' => '#112233', 'header_style' => 'bar', 'button_uppercase' => 1, 'css' => '.karte{color:red}']);
+        ['accent' => '#112233', 'header_style' => 'bar', 'button_uppercase' => 1, 'css' => '.card{color:red}']);
     check('Migration: Drosselung geleert', (int) $new->query('SELECT COUNT(*) FROM throttle')->fetchColumn(), 0);
     check('Migration: Indizes', $col("SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%' ORDER BY name"),
         ['bookings_time', 'event_types_user', 'events_start', 'payments_intent', 'payments_session', 'payments_status', 'throttle_idx']);
@@ -370,10 +370,14 @@ if (!extension_loaded('pdo_sqlite')) {
     check('Neue Datenbank: läuft ohne Fehler', $openDb($tmp), [0, '']);
     $new = new PDO("sqlite:$tmp/planbar.sqlite");
     check('Neue Datenbank: Version und Vorlagen', [(int) $new->query('PRAGMA user_version')->fetchColumn(),
-        (int) $new->query('SELECT COUNT(*) FROM templates')->fetchColumn()], [8, 2]);
+        (int) $new->query('SELECT COUNT(*) FROM templates')->fetchColumn()], [9, 2]);
     $new = null;
     $removeDir($tmp);
 }
+
+check('Vorlagen-CSS aus Version 8: Klassen, Variablen und Vorlagen-Klasse übersetzt', Db::renameLegacyCss(
+    '.vorlage-3 .karte .knopf.primaer,.knopfgruppe>.knopf,.feld-hinweistext{color:var(--akzent2);border:1px solid var(--linie)} .karte-x{x:1}'),
+    '.template-3 .card .btn.primary,.btn-group>.btn,.field-notice{color:var(--accent2);border:1px solid var(--line)} .karte-x{x:1}');
 
 // --- Doppelbuchung: Buchungen anderer Aktionen derselben Person sperren die Zeit
 if (!extension_loaded('pdo_sqlite')) {
@@ -444,13 +448,13 @@ check('Ort als Text ohne leere Teile', Event::venueText($ev), 'Saal, 12345 Ort')
 
 // --- Online-Absage: Fristen, „bis zum Vortag“ = bis 23:59 Uhr Ortszeit am Tag davor
 $evStart = $ts('2027-03-10 19:00');
-$bk = ['status' => 'confirmed', 'start' => $evStart];
+$booking = ['status' => 'confirmed', 'start' => $evStart];
 $dayBefore = ['cancel_hours' => Booking::CANCEL_DAY_BEFORE];
-check('Absage Vortag: Frist ist Mitternacht des Veranstaltungstags', Booking::cancelDeadline($bk, $dayBefore), $ts('2027-03-10 00:00'));
-check('Absage Vortag: am Vortag 23:59 möglich, ab 00:00 nicht', [Booking::cancelPossible($bk, $dayBefore, $ts('2027-03-09 23:59')), Booking::cancelPossible($bk, $dayBefore, $ts('2027-03-10 00:00'))], [true, false]);
-check('Absage 24 Std.: Frist', Booking::cancelDeadline($bk, ['cancel_hours' => 24]), $ts('2027-03-09 19:00'));
-check('Absage nicht möglich: keine Frist', [Booking::cancelDeadline($bk, ['cancel_hours' => -1]), Booking::cancelPossible($bk, ['cancel_hours' => -1], 0)], [null, false]);
-check('Absage: schon stornierte Buchung nie', Booking::cancelPossible(['status' => 'cancelled'] + $bk, ['cancel_hours' => 0], 0), false);
+check('Absage Vortag: Frist ist Mitternacht des Veranstaltungstags', Booking::cancelDeadline($booking, $dayBefore), $ts('2027-03-10 00:00'));
+check('Absage Vortag: am Vortag 23:59 möglich, ab 00:00 nicht', [Booking::cancelPossible($booking, $dayBefore, $ts('2027-03-09 23:59')), Booking::cancelPossible($booking, $dayBefore, $ts('2027-03-10 00:00'))], [true, false]);
+check('Absage 24 Std.: Frist', Booking::cancelDeadline($booking, ['cancel_hours' => 24]), $ts('2027-03-09 19:00'));
+check('Absage nicht möglich: keine Frist', [Booking::cancelDeadline($booking, ['cancel_hours' => -1]), Booking::cancelPossible($booking, ['cancel_hours' => -1], 0)], [null, false]);
+check('Absage: schon stornierte Buchung nie', Booking::cancelPossible(['status' => 'cancelled'] + $booking, ['cancel_hours' => 0], 0), false);
 $dst = ['status' => 'confirmed', 'start' => $ts('2027-03-28 10:00')]; // Tag der Zeitumstellung
 check('Absage Vortag: auch am Tag der Zeitumstellung Mitternacht', Booking::cancelDeadline($dst, $dayBefore), $ts('2027-03-28 00:00'));
 

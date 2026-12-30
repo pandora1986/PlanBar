@@ -43,9 +43,9 @@ $take = function () use (&$calls): array {
 };
 
 $x = 'https://cal.example.invalid/x/';
-$privat = 'https://cal.example.invalid/privat/';
+$private = 'https://cal.example.invalid/privat/';
 $user = Db::insert('users', ['username' => 'p@example.invalid', 'name' => 'Planerin', 'email' => 'p@example.invalid', 'created' => time(),
-    'calendar_url' => $x, 'conflict_urls' => "$privat\n$x"]);
+    'calendar_url' => $x, 'conflict_urls' => "$private\n$x"]);
 $day = (new DateTimeImmutable('today', tz()))->modify('+3 days')->format('Y-m-d');
 $type = function (string $slug, array $extra) use ($user, $day): array {
     $id = Db::insert('event_types', $extra + ['slug' => $slug, 'title' => $slug, 'duration' => 60, 'interval' => 60, 'lead_time' => 0,
@@ -65,19 +65,19 @@ $booking = function (array $et) use ($day): array {
 // Standard: Kalender aus dem Profil, doppelte Adressen nur einmal
 $profile = $type('profil', []);
 check('Profil: Modus ist Standard', $profile['calendar_mode'], 'profile');
-check('Profil: Kalenderliste', Booking::calendar($profile), [$x, $privat]);
+check('Profil: Kalenderliste', Booking::calendar($profile), [$x, $private]);
 Booking::freeSlots($profile);
-check('Profil: freie Termine fragen beide Kalender ab', $take(), ["REPORT $x", "REPORT $privat"]);
+check('Profil: freie Termine fragen beide Kalender ab', $take(), ["REPORT $x", "REPORT $private"]);
 $b = $booking($profile);
 check('Profil: Eintrag in den Zielkalender', [Booking::toCalendar($b, $profile), $take()], [true, ["PUT $x"]]);
 check('Profil: Buchung merkt sich den Kalender', Db::value('SELECT calendar_url FROM bookings WHERE id = ?', [$b['id']]), $x);
 
 // Kalender im Profil wechseln: neue Termine gehen in den neuen, die Absage entfernt den alten Termin dort, wo er steht
-$z = 'https://cal.example.invalid/neu/';
-Db::update('users', $user, ['calendar_url' => $z]);
+$newCalendar = 'https://cal.example.invalid/neu/';
+Db::update('users', $user, ['calendar_url' => $newCalendar]);
 $b2 = $booking($profile);
 Booking::toCalendar($b2, $profile);
-check('Profilwechsel: neuer Termin in den neuen Kalender', $take(), ["PUT $z"]);
+check('Profilwechsel: neuer Termin in den neuen Kalender', $take(), ["PUT $newCalendar"]);
 Booking::cancel(Db::one('SELECT * FROM bookings WHERE id = ?', [$b['id']]), $profile, true, false);
 check('Profilwechsel: Absage löscht im alten Kalender', array_values(preg_grep('/^DELETE/', $take())), ["DELETE $x"]);
 check('Profilwechsel: Status entfernt', Db::value('SELECT calendar_status FROM bookings WHERE id = ?', [$b['id']]), 'removed');
@@ -104,7 +104,7 @@ check('Eigener Kalender: Eintrag dort', $take(), ["PUT $own"]);
 $b5 = $booking($profile);
 Db::update('bookings', (int) $b5['id'], ['calendar_status' => 'ok']);
 Booking::cancel(Db::one('SELECT * FROM bookings WHERE id = ?', [$b5['id']]), $profile, true, false);
-check('Ohne gemerkten Kalender: Absage im aktuellen Zielkalender', array_values(preg_grep('/^DELETE/', $take())), ["DELETE $z"]);
+check('Ohne gemerkten Kalender: Absage im aktuellen Zielkalender', array_values(preg_grep('/^DELETE/', $take())), ["DELETE $newCalendar"]);
 
 // Veranstaltungen nutzen nie einen Kalender, auch wenn der Mitarbeiter einen hat
 check('Veranstaltung: kein Kalender', Booking::calendar(['kind' => 'event', 'calendar_mode' => 'profile', 'user_id' => $user]), []);

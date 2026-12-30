@@ -73,8 +73,8 @@ function load_settings(bool $new = false): array
     static $values = null;
     if ($values === null || $new) {
         $values = [];
-        foreach (Db::all('SELECT name, value FROM settings') as $z) {
-            $values[$z['name']] = (string) $z['value'];
+        foreach (Db::all('SELECT name, value FROM settings') as $row) {
+            $values[$row['name']] = (string) $row['value'];
         }
     }
     return $values;

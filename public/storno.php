@@ -20,17 +20,17 @@ if (!$booking || !$eventType) {
 }
 
 $isEvent = ($eventType['kind'] ?? 'appointment') === 'event';
-$w = $isEvent
+$words = $isEvent
     ? ['subject' => 'Veranstaltung', 'what' => 'Teilnahme', 'yours' => 'Ihre Teilnahme', 'new' => 'Zur Veranstaltung']
     : ['subject' => 'Anliegen', 'what' => 'Termin', 'yours' => 'Ihr Termin', 'new' => 'Neuen Termin buchen'];
-$details = '<dl class="uebersicht"><dt>' . $w['subject'] . '</dt><dd>' . e($eventType['title']) . '</dd>'
+$details = '<dl class="summary"><dt>' . $words['subject'] . '</dt><dd>' . e($eventType['title']) . '</dd>'
     . '<dt>Termin</dt><dd>' . e(slot_text((int) $booking['start'], (int) $booking['end'])) . '</dd>'
     . ($isEvent && (int) $booking['persons'] > 1 ? '<dt>Personen</dt><dd>' . (int) $booking['persons'] . '</dd>' : '')
     . '<dt>Name</dt><dd>' . e($booking['name']) . '</dd></dl>';
-$new = (int) $eventType['active'] === 1 ? '<div class="aktionen links"><a class="knopf" href="' . e(event_type_url($eventType)) . '">' . $w['new'] . '</a></div>' : '';
+$new = (int) $eventType['active'] === 1 ? '<div class="actions left"><a class="btn" href="' . e(event_type_url($eventType)) . '">' . $words['new'] . '</a></div>' : '';
 
 if ($booking['status'] !== 'confirmed') {
-    page($w['what'] . ' abgesagt', '<h1>' . ($isEvent ? 'Diese Anmeldung ist bereits storniert' : 'Dieser Termin ist bereits abgesagt') . '</h1>' . $details . $new);
+    page($words['what'] . ' abgesagt', '<h1>' . ($isEvent ? 'Diese Anmeldung ist bereits storniert' : 'Dieser Termin ist bereits abgesagt') . '</h1>' . $details . $new);
     exit;
 }
 
@@ -49,7 +49,7 @@ $paid = $payment && $payment['status'] === 'paid';
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['confirm'] ?? '') === '1') {
     Booking::cancel($booking, $eventType, false);
     $payment = $paid ? Payments::forBooking((int) $booking['id']) : null;
-    page($w['what'] . ' abgesagt', '<div class="erfolg-symbol" aria-hidden="true">✓</div><h1>' . $w['yours'] . ' wurde abgesagt</h1>' . $details
+    page($words['what'] . ' abgesagt', '<div class="success-icon" aria-hidden="true">✓</div><h1>' . $words['yours'] . ' wurde abgesagt</h1>' . $details
         . ($payment ? ($payment['status'] === 'refunded'
             ? '<p>Den Betrag von ' . e(Event::priceText((int) $payment['refund_cents'])) . ' erstatten wir auf Ihr ursprüngliches Zahlungsmittel. Das kann einige Tage dauern.</p>'
             : '<p>Die Erstattung konnte nicht automatisch ausgelöst werden. Wir kümmern uns darum und melden uns bei Ihnen.</p>') : '')
@@ -57,8 +57,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['confirm'] ?? ''
     exit;
 }
 
-page($w['what'] . ' absagen', '<h1>' . $w['what'] . ' absagen</h1>' . $details
+page($words['what'] . ' absagen', '<h1>' . $words['what'] . ' absagen</h1>' . $details
     . '<form method="post" action="storno.php"><input type="hidden" name="t" value="' . e($token) . '">'
     . '<input type="hidden" name="confirm" value="1">'
     . ($paid ? '<p>Der bezahlte Betrag von ' . e(Event::priceText((int) $payment['amount_cents'])) . ' wird vollständig erstattet.</p>' : '')
-    . '<div class="aktionen links"><button type="submit" class="knopf gefahr">' . $w['what'] . ' verbindlich absagen</button></div></form>');
+    . '<div class="actions left"><button type="submit" class="btn danger">' . $words['what'] . ' verbindlich absagen</button></div></form>');

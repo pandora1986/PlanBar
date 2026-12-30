@@ -74,8 +74,8 @@ final class Templates
 
     public static function find(int $id): ?array
     {
-        $z = Db::one('SELECT * FROM templates WHERE id = ?', [$id]);
-        return $z ? self::fromRow($z) : null;
+        $row = Db::one('SELECT * FROM templates WHERE id = ?', [$id]);
+        return $row ? self::fromRow($row) : null;
     }
 
     /** @return list<array> alle Vorlagen, nach Name sortiert, jeweils mit id */
@@ -84,12 +84,12 @@ final class Templates
         return array_map([self::class, 'fromRow'], Db::all('SELECT * FROM templates ORDER BY name COLLATE NOCASE'));
     }
 
-    public static function fromRow(array $z): array
+    public static function fromRow(array $row): array
     {
-        $data = json_decode((string) $z['data'], true);
+        $data = json_decode((string) $row['data'], true);
         [$v] = self::normalize(is_array($data) ? $data : []);
-        $v['name'] = (string) $z['name'];
-        $v['id'] = (int) $z['id'];
+        $v['name'] = (string) $row['name'];
+        $v['id'] = (int) $row['id'];
         return $v;
     }
 
@@ -149,30 +149,30 @@ final class Templates
             // Variable Schrift: eine Datei für alle Stärken
             $css .= "@font-face{font-family:'Hanken Grotesk';font-weight:100 900;font-display:swap;src:url(" . asset('fonts/HankenGrotesk.woff2') . ") format('woff2')}";
         }
-        $css .= ':root{--akzent:' . $v['accent'] . ';--akzent2:' . $v['accent2'] . ';--text:' . $v['text'] . ';--ueberschrift:' . $v['heading']
-            . ';--grund:' . $v['background'] . ';--flaeche:' . $v['surface'] . ';--radius:' . $v['radius'] . 'px;--radius-klein:' . $small . 'px'
-            . ';--kopf-grund:' . $v['header_background'] . ';--kopf-text:' . $v['header_text'] . '}';
+        $css .= ':root{--accent:' . $v['accent'] . ';--accent2:' . $v['accent2'] . ';--text:' . $v['text'] . ';--heading:' . $v['heading']
+            . ';--bg:' . $v['background'] . ';--surface:' . $v['surface'] . ';--radius:' . $v['radius'] . 'px;--radius-small:' . $small . 'px'
+            . ';--header-bg:' . $v['header_background'] . ';--header-text:' . $v['header_text'] . '}';
         if ($font !== '') {
             $css .= 'body{font-family:' . $font . '}';
         }
         if ($fontHeader !== '') {
-            $css .= 'h1,h2,.kopf .firma,.knopf,.slot,.schritte{font-family:' . $fontHeader . '}h1,h2{font-weight:' . $headingWeight . '}';
+            $css .= 'h1,h2,.header .company,.btn,.slot,.steps{font-family:' . $fontHeader . '}h1,h2{font-weight:' . $headingWeight . '}';
         }
-        $css .= 'h1,h2{color:var(--ueberschrift)}'
-            . '.knopf,.slot,.tag-knopf,.kalender,.wahl-option,.meldung,.gewaehlt,.feld-hinweistext,input,select,textarea{border-radius:var(--radius-klein)}'
-            . '.knopf.primaer:hover{background:var(--akzent2);border-color:var(--akzent2);filter:none}'
-            . '.knopf:hover{border-color:var(--akzent2);color:var(--akzent2)}';
+        $css .= 'h1,h2{color:var(--heading)}'
+            . '.btn,.slot,.day-btn,.calendar,.choice-option,.alert,.chosen,.field-notice,input,select,textarea{border-radius:var(--radius-small)}'
+            . '.btn.primary:hover{background:var(--accent2);border-color:var(--accent2);filter:none}'
+            . '.btn:hover{border-color:var(--accent2);color:var(--accent2)}';
         if ($v['header_style'] === 'bar') {
             // Balken über die volle Fensterbreite, obwohl der Kopf im schmalen Rahmen sitzt
-            $css .= '.rahmen{padding-top:0}.kopf{background:var(--kopf-grund);color:var(--kopf-text);padding:14px 0;margin-bottom:24px;'
-                . 'box-shadow:0 0 0 100vmax var(--kopf-grund);clip-path:inset(0 -100vmax)}.kopf .firma{color:var(--kopf-text)}';
+            $css .= '.wrap{padding-top:0}.header{background:var(--header-bg);color:var(--header-text);padding:14px 0;margin-bottom:24px;'
+                . 'box-shadow:0 0 0 100vmax var(--header-bg);clip-path:inset(0 -100vmax)}.header .company{color:var(--header-text)}';
         }
         if ($v['button_uppercase']) {
-            $css .= '.knopf{text-transform:uppercase;letter-spacing:.12em;font-size:.8rem;padding:.85rem 1.4rem}.knopf.klein{font-size:.72rem}';
+            $css .= '.btn{text-transform:uppercase;letter-spacing:.12em;font-size:.8rem;padding:.85rem 1.4rem}.btn.small{font-size:.72rem}';
         }
         if ($v['decor_bar']) {
-            $css .= '.karte h1::after{content:"";display:block;width:102px;height:3px;margin-top:14px;'
-                . 'background:linear-gradient(90deg,var(--akzent) 0 48px,transparent 48px 54px,var(--akzent2) 54px 102px)}';
+            $css .= '.card h1::after{content:"";display:block;width:102px;height:3px;margin-top:14px;'
+                . 'background:linear-gradient(90deg,var(--accent) 0 48px,transparent 48px 54px,var(--accent2) 54px 102px)}';
         }
         if ($v['css'] !== '') {
             $css .= "\n" . $v['css'];
@@ -184,8 +184,8 @@ final class Templates
     public static function usage(): array
     {
         $r = [];
-        foreach (Db::all('SELECT template_id, COUNT(*) AS n FROM event_types WHERE template_id IS NOT NULL GROUP BY template_id') as $z) {
-            $r[(int) $z['template_id']] = (int) $z['n'];
+        foreach (Db::all('SELECT template_id, COUNT(*) AS n FROM event_types WHERE template_id IS NOT NULL GROUP BY template_id') as $row) {
+            $r[(int) $row['template_id']] = (int) $row['n'];
         }
         return $r;
     }
@@ -210,7 +210,7 @@ final class Templates
                 'radius' => 6,
                 'button_uppercase' => 1,
                 'decor_bar' => 1,
-                'css' => '.karte{border-color:#dcdce4;box-shadow:0 8px 30px rgba(20,20,40,.08)}',
+                'css' => '.card{border-color:#dcdce4;box-shadow:0 8px 30px rgba(20,20,40,.08)}',
             ]),
             array_replace(self::DEFAULTS, [
                 'name' => 'Beispiel: Sachlich',
@@ -228,7 +228,7 @@ final class Templates
                 'radius' => 0,
                 'button_uppercase' => 0,
                 'decor_bar' => 0,
-                'css' => '.kopf .logo{max-height:64px}.karte{border-color:#e4e9f1}.knopf{font-weight:600}.slot{border-radius:0}',
+                'css' => '.header .logo{max-height:64px}.card{border-color:#e4e9f1}.btn{font-weight:600}.slot{border-radius:0}',
             ]),
         ];
     }

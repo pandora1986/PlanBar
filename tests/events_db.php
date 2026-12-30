@@ -59,9 +59,9 @@ $render = function (int $eventTypeId, int $userId): string {
 $guestList = $render($id, $user);
 check('Gästeliste: Summe Anmeldungen und Personen', str_contains($guestList, '2 Anmeldungen · 5 Personen · 5 Plätze'), true);
 check('Gästeliste: Zusatzfrage als Spalte, Teilnehmer drin', [str_contains($guestList, '<th>Telefon</th>'), substr_count($guestList, 'Anna Muster')], [true, 2]);
-check('Gästeliste: druckbar ohne Inline-Skript', [str_contains($guestList, 'data-drucken'), str_contains($guestList, 'onclick')], [true, false]);
-$fremd = Db::insert('users', ['username' => 'x@example.invalid', 'name' => 'Fremd', 'email' => 'x@example.invalid', 'created' => time()]);
-check('Gästeliste: fremde Veranstaltung nicht sichtbar', str_contains($render($id, $fremd), 'Anna Muster'), false);
+check('Gästeliste: druckbar ohne Inline-Skript', [str_contains($guestList, 'data-print'), str_contains($guestList, 'onclick')], [true, false]);
+$stranger = Db::insert('users', ['username' => 'x@example.invalid', 'name' => 'Fremd', 'email' => 'x@example.invalid', 'created' => time()]);
+check('Gästeliste: fremde Veranstaltung nicht sichtbar', str_contains($render($id, $stranger), 'Anna Muster'), false);
 
 $list = Event::publicList(time());
 check('öffentliche Liste: 1 Veranstaltung', count($list), 1);
@@ -85,8 +85,8 @@ Db::execute("UPDATE events SET status = 'published' WHERE event_type_id = ?", [$
 
 // Veröffentlichte Veranstaltungen sperren die Terminaktionen derselben Person, auch ohne Anmeldungen
 $tag = (new DateTimeImmutable('2099-01-05', tz()));
-$va2 = Db::insert('event_types', ['slug' => 'abend', 'title' => 'Abend', 'duration' => 120, 'interval' => 120, 'seats' => 10, 'active' => 1, 'kind' => 'event', 'user_id' => $user, 'created' => 0]);
-Db::insert('events', ['event_type_id' => $va2, 'status' => 'published', 'start' => $tag->setTime(10, 0)->getTimestamp(), 'end' => $tag->setTime(12, 0)->getTimestamp(), 'capacity' => 10]);
+$event2 = Db::insert('event_types', ['slug' => 'abend', 'title' => 'Abend', 'duration' => 120, 'interval' => 120, 'seats' => 10, 'active' => 1, 'kind' => 'event', 'user_id' => $user, 'created' => 0]);
+Db::insert('events', ['event_type_id' => $event2, 'status' => 'published', 'start' => $tag->setTime(10, 0)->getTimestamp(), 'end' => $tag->setTime(12, 0)->getTimestamp(), 'capacity' => 10]);
 $other = Db::insert('users', ['username' => 'o@example.invalid', 'name' => 'Andere', 'created' => 0]);
 $slots = function (int $owner) use ($tag): int {
     static $n = 0;
@@ -97,7 +97,7 @@ $slots = function (int $owner) use ($tag): int {
 };
 check('Sperre: Veranstaltung 10–12 Uhr blockiert 2 von 8 Terminen derselben Person', $slots($user), 6);
 check('Sperre: andere Person bleibt frei', $slots($other), 8);
-Db::execute("UPDATE events SET status = 'draft' WHERE event_type_id = ?", [$va2]);
+Db::execute("UPDATE events SET status = 'draft' WHERE event_type_id = ?", [$event2]);
 check('Sperre: Entwurf blockiert nicht', $slots($user), 8);
 
 check('Absage storniert die verbliebene Anmeldung', Event::cancelEvent($eventType), 1);

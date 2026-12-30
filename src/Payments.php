@@ -529,7 +529,7 @@ final class Payments
     public static function work(?int $now = null): array
     {
         $now ??= time();
-        $count = ['abgeglichen' => 0, 'aufträge' => 0];
+        $count = ['reconciled' => 0, 'jobs' => 0];
         $stripe = self::stripe();
         if ($stripe) {
             $due = Db::all("SELECT * FROM payments WHERE stripe_session <> '' AND ((status = 'open' AND expires < ?) OR status = 'processing') LIMIT 50", [$now - 60]);
@@ -540,7 +540,7 @@ final class Payments
                         $session = $stripe->expire($p['stripe_session']);
                     }
                     self::applySession($session);
-                    $count['abgeglichen']++;
+                    $count['reconciled']++;
                 } catch (Throwable $e) {
                     log_error("Abgleich Zahlung {$p['id']}: " . $e->getMessage());
                 }
@@ -553,9 +553,9 @@ final class Payments
         if (self::invoicesActive()) {
             foreach (Db::all("SELECT id FROM payments WHERE status IN ('paid', 'refunded') AND job_next <= ?
                     AND (invoice_step NOT IN ('done', 'skipped') OR (status = 'refunded' AND invoice_step = 'done' AND credit_step NOT IN ('done', 'manual', 'skipped')))
-                    ORDER BY id LIMIT 50", [$now]) as $z) {
-                self::runJob((int) $z['id'], $now);
-                $count['aufträge']++;
+                    ORDER BY id LIMIT 50", [$now]) as $row) {
+                self::runJob((int) $row['id'], $now);
+                $count['jobs']++;
             }
         }
         return $count;
@@ -590,12 +590,12 @@ final class Payments
     {
         $amount = Event::priceText((int) $p['amount_cents']);
         [$text, $class] = match ($p['status']) {
-            'open' => ['Zahlung offen bis ' . date('H:i', (int) $p['expires']) . ' Uhr', 'marke-grau'],
-            'processing' => ['Zahlung wird bestätigt', 'marke-grau'],
-            'paid' => ["bezahlt $amount", 'marke-gruen'],
-            'refunded' => ['erstattet ' . Event::priceText((int) $p['refund_cents']), 'marke-grau'],
-            'expired' => ['Zahlung abgebrochen', 'marke-grau'],
-            default => ['Zahlung fehlgeschlagen', 'marke-rot'],
+            'open' => ['Zahlung offen bis ' . date('H:i', (int) $p['expires']) . ' Uhr', 'badge-grey'],
+            'processing' => ['Zahlung wird bestätigt', 'badge-grey'],
+            'paid' => ["bezahlt $amount", 'badge-green'],
+            'refunded' => ['erstattet ' . Event::priceText((int) $p['refund_cents']), 'badge-grey'],
+            'expired' => ['Zahlung abgebrochen', 'badge-grey'],
+            default => ['Zahlung fehlgeschlagen', 'badge-red'],
         };
         $details = [];
         if ($p['invoice_number'] !== '') {
@@ -609,7 +609,7 @@ final class Payments
         }
         if ($p['job_error'] !== '') {
             $details[] = 'Fehler: ' . $p['job_error'];
-            $class = 'marke-rot';
+            $class = 'badge-red';
         }
         if ((int) $p['test_mode'] === 1) {
             $details[] = 'Testmodus';

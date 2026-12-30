@@ -180,7 +180,7 @@ final class Event
             FROM events e JOIN event_types a ON a.id = e.event_type_id
             WHERE a.kind = 'event' AND e.status IN ('published', 'cancelled') AND e.end > ?
             ORDER BY e.start, a.id", [$now]);
-        return array_map(fn ($z) => self::forApi($z, $z, (int) $z['taken'], $now), $rows);
+        return array_map(fn ($item) => self::forApi($item, $item, (int) $item['taken'], $now), $rows);
     }
 
     /**
@@ -189,7 +189,7 @@ final class Event
      */
     public static function busyTimes(int $userId, int $from, int $until): array
     {
-        return array_map(fn ($z) => [(int) $z['start'], (int) $z['end']], Db::all(
+        return array_map(fn ($item) => [(int) $item['start'], (int) $item['end']], Db::all(
             "SELECT e.start, e.end FROM events e JOIN event_types a ON a.id = e.event_type_id
              WHERE a.user_id = ? AND a.kind = 'event' AND e.status = 'published' AND e.end > ? AND e.start < ?",
             [$userId, $from, $until]

@@ -64,11 +64,11 @@ final class Auth
 
     public static function form(string $title, string $errors, string $note = '', string $field = 'Benutzername'): string
     {
-        return '<form method="post" action="?s=login" class="schmal anmeldung">' . csrf_field()
-            . '<h1>' . e($title) . '</h1>' . ($note !== '' ? '<p class="hilfe">' . e($note) . '</p>' : '')
-            . ($errors ? '<div class="meldung fehler" role="alert">' . e($errors) . '</div>' : '')
-            . '<div class="feld"><label for="benutzer">' . e($field) . '</label><input id="benutzer" name="user" autocomplete="username"' . ($field === 'Benutzername' ? '' : ' inputmode="email"') . ' required autofocus value="' . e($_POST['user'] ?? '') . '"></div>'
-            . '<div class="feld"><label for="passwort">Passwort</label><input id="passwort" name="password" type="password" autocomplete="current-password" required></div>'
-            . '<div class="aktionen links"><button class="knopf primaer" type="submit">Anmelden</button></div></form>';
+        return '<form method="post" action="?s=login" class="narrow login-form">' . csrf_field()
+            . '<h1>' . e($title) . '</h1>' . ($note !== '' ? '<p class="help">' . e($note) . '</p>' : '')
+            . ($errors ? '<div class="alert error" role="alert">' . e($errors) . '</div>' : '')
+            . '<div class="field"><label for="user">' . e($field) . '</label><input id="user" name="user" autocomplete="username"' . ($field === 'Benutzername' ? '' : ' inputmode="email"') . ' required autofocus value="' . e($_POST['user'] ?? '') . '"></div>'
+            . '<div class="field"><label for="password">Passwort</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>'
+            . '<div class="actions left"><button class="btn primary" type="submit">Anmelden</button></div></form>';
     }
 }

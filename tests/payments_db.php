@@ -209,7 +209,7 @@ check('Einstellungsseite: Schlüssel nur maskiert, gesperrt, Testmodus', [
     str_contains($admin, 'rk_test_' . str_repeat('a', 24)), str_contains($admin, 'rk_test_…aaaa'), str_contains($admin, 'aus der Server-Konfiguration'),
     str_contains($admin, 'Testmodus'), str_contains($admin, 'Simulation'), str_contains($admin, $webhookSecret),
 ], [false, true, true, true, true, false]);
-check('Schlüssel prüfen: öffentlicher Schlüssel abgelehnt', admin_payments_check('stripe_key', 'pk_test_' . str_repeat('a', 24))[0], 'fehler');
-check('Schlüssel prüfen: sevDesk-Token im falschen Format', admin_payments_check('sevdesk_token', 'xyz')[0], 'fehler');
+check('Schlüssel prüfen: öffentlicher Schlüssel abgelehnt', admin_payments_check('stripe_key', 'pk_test_' . str_repeat('a', 24))[0], 'error');
+check('Schlüssel prüfen: sevDesk-Token im falschen Format', admin_payments_check('sevdesk_token', 'xyz')[0], 'error');
 
 exit($errors === 0 ? 0 : 1);

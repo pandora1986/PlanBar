@@ -145,7 +145,7 @@ jobs:
           [ "$code" = 400 ] || [ "$code" = 503 ] || exit 1
           # Terminauswahl der Demo-Aktion lädt (Kalender erreichbar, Fragen-Schritt gültig)
           html=$(curl -fsS -X POST "$B/demo" --data-urlencode "target=appointment" \
-            --data-urlencode "f[1]=Mietergespräch und Bestandsaufnahme der Wohnung")
+            --data-urlencode "answers[1]=Mietergespräch und Bestandsaufnahme der Wohnung")
           grep -q 'Termin wählen' <<<"$html" || { echo "Terminauswahl nicht erreicht"; exit 1; }
           grep -q 'nicht geladen werden' <<<"$html" && { echo "Kalender nicht erreichbar"; exit 1; }
           # Veranstaltungen: öffentliche Liste und Anmeldeseite
@@ -164,7 +164,7 @@ jobs:
           if grep -q '<h3>Rechnungsanschrift</h3>' <<<"$page"; then
             loc=$(curl -sS -o /dev/null -w '%{redirect_url}' -X POST "$B/demo-seminar" --data-urlencode "target=register" --data-urlencode "t=$(( $(date +%s) - 30 ))" \
               --data-urlencode "name=CI Test" --data-urlencode "email=ci@example.invalid" --data-urlencode "persons=1" --data-urlencode "privacy=yes" \
-              --data-urlencode "f[$(grep -o 'name="f\[[0-9]*\]"' <<<"$page" | head -1 | tr -dc '0-9')]=Ich möchte mich informieren" \
+              --data-urlencode "answers[$(grep -o 'name="answers\[[0-9]*\]"' <<<"$page" | head -1 | tr -dc '0-9')]=Ich möchte mich informieren" \
               --data-urlencode "b_street=Musterweg 1" --data-urlencode "b_postal_code=12345" --data-urlencode "b_city=Musterstadt" --data-urlencode "b_country=Deutschland")
             case "$loc" in https://checkout.stripe.com/*) echo "Online-Zahlung: Weiterleitung zu Stripe (Testmodus) klappt" ;; *) echo "Keine Weiterleitung zu Stripe: $loc"; exit 1 ;; esac
           else

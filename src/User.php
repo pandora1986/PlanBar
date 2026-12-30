@@ -92,9 +92,9 @@ final class User
     public static function caldavAccess(?int $userId): array
     {
         if ($userId) {
-            $n = self::find($userId);
-            if ($n && $n['caldav_user'] !== '' && $n['caldav_password'] !== '') {
-                return [$n['caldav_user'], self::decrypt($n['caldav_password']), 'users'];
+            $user = self::find($userId);
+            if ($user && $user['caldav_user'] !== '' && $user['caldav_password'] !== '') {
+                return [$user['caldav_user'], self::decrypt($user['caldav_password']), 'users'];
             }
         }
         $c = config()['caldav'];

@@ -32,7 +32,7 @@ function event_page(array $eventType): void
 
     $fields = Fields::forEventType((int) $eventType['id']);
     $post = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
-    $values = Fields::values($fields, $post ? (array) ($_POST['f'] ?? []) : []);
+    $values = Fields::values($fields, $post ? (array) ($_POST['answers'] ?? []) : []);
     $name = $post ? (string) Fields::value(['type' => 'text'], $_POST['name'] ?? '') : '';
     $email = $post ? mb_substr(trim((string) ($_POST['email'] ?? '')), 0, 200) : '';
     $privacy = $post && ($_POST['privacy'] ?? '') === 'yes';
@@ -107,13 +107,13 @@ function event_page(array $eventType): void
 
     $html = event_head($eventType, $event, $free);
     if ($errors) {
-        $html .= '<div class="meldung fehler" role="alert">' . e($errors['general'] ?? 'Bitte prüfen Sie die markierten Angaben.') . '</div>';
+        $html .= '<div class="alert error" role="alert">' . e($errors['general'] ?? 'Bitte prüfen Sie die markierten Angaben.') . '</div>';
     }
     // Mit Zahlung im ganzen Fenster absenden: Die Zahlseite von Stripe lässt sich nicht in einem eingebetteten Rahmen öffnen
-    $form = '<form method="post" action="' . e(event_type_url($eventType)) . '" class="buchung" id="anmeldung"' . ($withPayment ? ' target="_top"' : '') . '>'
+    $form = '<form method="post" action="' . e(event_type_url($eventType)) . '" class="booking" id="anmeldung"' . ($withPayment ? ' target="_top"' : '') . '>'
         . '<input type="hidden" name="t" value="' . $start . '">';
     if ($withPayment && Payments::testMode()) {
-        $html .= '<div class="meldung warnung" role="status"><strong>Testmodus:</strong> Die Online-Zahlung ist im Testmodus, es wird nichts abgebucht.</div>';
+        $html .= '<div class="alert warning" role="status"><strong>Testmodus:</strong> Die Online-Zahlung ist im Testmodus, es wird nichts abgebucht.</div>';
     }
 
     if ($target === 'review') {
@@ -124,7 +124,7 @@ function event_page(array $eventType): void
             . '<input type="hidden" name="persons" value="' . $persons . '">'
             . ($privacy ? '<input type="hidden" name="privacy" value="yes">' : '')
             . ($withPayment ? implode('', array_map(fn ($k) => '<input type="hidden" name="b_' . $k . '" value="' . e($billing[$k]) . '">', array_keys($billing))) : '')
-            . '<dl class="uebersicht"><dt>Veranstaltung</dt><dd>' . e($eventType['title']) . '<br>' . e(slot_text((int) $event['start'], (int) $event['end'])) . '</dd>'
+            . '<dl class="summary"><dt>Veranstaltung</dt><dd>' . e($eventType['title']) . '<br>' . e(slot_text((int) $event['start'], (int) $event['end'])) . '</dd>'
             . '<dt>Personen</dt><dd>' . $persons . '</dd>'
             . ($price > 0 ? '<dt>Preis</dt><dd>' . e(Event::priceText($price * $persons)) . ($persons > 1 ? ' (' . e(Event::priceText($price)) . ' pro Person)' : '') . '</dd>' : '')
             . '<dt>Name</dt><dd>' . e($name) . '</dd><dt>E-Mail</dt><dd>' . e($email) . '</dd>';
@@ -142,11 +142,11 @@ function event_page(array $eventType): void
             $html .= '<p>Im nächsten Schritt bezahlen Sie ' . e(Event::priceText($price * $persons)) . ' sicher über unseren Zahlungsdienstleister Stripe. '
                 . 'Ihre Plätze sind dafür ' . Payments::SESSION_MINUTES . ' Minuten reserviert. Nach der Zahlung erhalten Sie die Anmeldebestätigung'
                 . (Payments::invoicesActive() ? ' und die Rechnung' : '') . ' per E-Mail.</p>'
-                . ($deadline !== null ? '<p class="klein">Kostenfreie Absage über den Link in der Bestätigungsmail bis ' . e(date_long($deadline - 1)) . ', '
+                . ($deadline !== null ? '<p class="small">Kostenfreie Absage über den Link in der Bestätigungsmail bis ' . e(date_long($deadline - 1)) . ', '
                     . e(timeOfDay($deadline - 1)) . ' Uhr; der Betrag wird dann vollständig erstattet. Danach ist keine kostenfreie Absage mehr möglich.</p>' : '');
         }
-        $html .= '<div class="aktionen"><button type="submit" name="target" value="data" class="knopf" formnovalidate>Zurück</button>'
-            . '<button type="submit" name="target" value="register" class="knopf primaer">'
+        $html .= '<div class="actions"><button type="submit" name="target" value="data" class="btn" formnovalidate>Zurück</button>'
+            . '<button type="submit" name="target" value="register" class="btn primary">'
             . ($withPayment ? 'Weiter zur Zahlung' : ($price > 0 ? 'Verbindlich anmelden' : 'Jetzt anmelden')) . '</button></div></form>';
         page($eventType['title'], $html, ['steps' => EVENT_STEPS, 'active' => 'review']);
         return;
@@ -159,10 +159,10 @@ function event_page(array $eventType): void
             $options .= '<option value="' . $i . '"' . ($i === $persons ? ' selected' : '') . '>' . $i . ($i === 1 ? ' Person' : ' Personen') . '</option>';
         }
         $html .= '<h2>Anmeldung</h2>' . $form
-            . '<button type="submit" name="target" value="review" class="standard-knopf" tabindex="-1" aria-hidden="true">Weiter</button>'
-            . '<div class="feld' . (isset($errors['persons']) ? ' hat-fehler' : '') . '"><label for="feld-persons">Anzahl Personen <span class="pflicht" aria-hidden="true">*</span></label>'
-            . '<select id="feld-persons" name="persons">' . $options . '</select>'
-            . (isset($errors['persons']) ? '<p class="feld-fehler">' . e($errors['persons']) . '</p>' : '') . '</div>'
+            . '<button type="submit" name="target" value="review" class="default-btn" tabindex="-1" aria-hidden="true">Weiter</button>'
+            . '<div class="field' . (isset($errors['persons']) ? ' has-error' : '') . '"><label for="field-persons">Anzahl Personen <span class="required" aria-hidden="true">*</span></label>'
+            . '<select id="field-persons" name="persons">' . $options . '</select>'
+            . (isset($errors['persons']) ? '<p class="field-error">' . e($errors['persons']) . '</p>' : '') . '</div>'
             . Fields::html(['id' => 0, 'name' => 'name', 'type' => 'text', 'label' => 'Vor- und Nachname', 'required' => 1, 'note' => '', 'options' => '', 'autocomplete' => 'name'], $name, $errors['name'] ?? null)
             . Fields::html(['id' => 0, 'name' => 'email', 'type' => 'email', 'label' => 'E-Mail-Adresse', 'required' => 1, 'note' => 'An diese Adresse senden wir die Anmeldebestätigung.', 'options' => ''], $email, $errors['email'] ?? null);
         foreach ($fields as $f) {
@@ -176,18 +176,18 @@ function event_page(array $eventType): void
                 $billing[$k], $errors['b_' . $k] ?? null);
             $html .= $billingField('company', 'Firma (optional)', false, 'Nur ausfüllen, wenn die Rechnung auf eine Firma lauten soll.', 'organization')
                 . $billingField('street', 'Straße und Hausnummer', true, '', 'street-address')
-                . '<div class="feld-reihe">' . $billingField('postal_code', 'PLZ', true, '', 'postal-code') . $billingField('city', 'Ort', true, '', 'address-level2') . '</div>'
+                . '<div class="field-row">' . $billingField('postal_code', 'PLZ', true, '', 'postal-code') . $billingField('city', 'Ort', true, '', 'address-level2') . '</div>'
                 . $billingField('country', 'Land', true, '', 'country-name')
                 . $billingField('vat_id', 'USt-IdNr. (optional, für Firmen)', false);
         }
         $html .= '<div class="hp" aria-hidden="true"><label>Webseite <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>';
         if ($privacyUrl !== '') {
-            $html .= '<div class="feld' . (isset($errors['privacy']) ? ' hat-fehler' : '') . '"><label class="wahl-option einzel"><input type="checkbox" name="privacy" value="yes" required'
-                . ($privacy ? ' checked' : '') . '> <span>Ich habe die <a href="' . e($privacyUrl) . '" target="_blank" rel="noopener">Datenschutzhinweise</a> gelesen und bin mit der Verarbeitung meiner Angaben zur Durchführung der Veranstaltung einverstanden. <span class="pflicht">*</span></span></label>'
-                . (isset($errors['privacy']) ? '<p class="feld-fehler">' . e($errors['privacy']) . '</p>' : '') . '</div>';
+            $html .= '<div class="field' . (isset($errors['privacy']) ? ' has-error' : '') . '"><label class="choice-option single"><input type="checkbox" name="privacy" value="yes" required'
+                . ($privacy ? ' checked' : '') . '> <span>Ich habe die <a href="' . e($privacyUrl) . '" target="_blank" rel="noopener">Datenschutzhinweise</a> gelesen und bin mit der Verarbeitung meiner Angaben zur Durchführung der Veranstaltung einverstanden. <span class="required">*</span></span></label>'
+                . (isset($errors['privacy']) ? '<p class="field-error">' . e($errors['privacy']) . '</p>' : '') . '</div>';
         }
-        $html .= '<p class="klein"><span class="pflicht">*</span> Pflichtangabe</p>'
-            . '<div class="aktionen"><button type="submit" name="target" value="review" class="knopf primaer">Weiter</button></div></form>';
+        $html .= '<p class="small"><span class="required">*</span> Pflichtangabe</p>'
+            . '<div class="actions"><button type="submit" name="target" value="review" class="btn primary">Weiter</button></div></form>';
     }
     page($eventType['title'], $html, $open ? ['steps' => EVENT_STEPS, 'active' => 'data'] : []);
 }
@@ -197,29 +197,29 @@ function event_head(array $eventType, array $event, int $free): string
 {
     $html = '';
     if (($image = Event::imageUrl($event)) !== '') {
-        $html .= '<img class="va-bild" src="' . e($image) . '" alt="">';
+        $html .= '<img class="event-image" src="' . e($image) . '" alt="">';
     }
     $over = array_filter([$event['category'], date_long((int) $event['start'])]);
-    $html .= '<p class="ueberzeile">' . e(implode(' · ', $over)) . '</p><h1>' . e($eventType['title']) . '</h1>';
+    $html .= '<p class="overline">' . e(implode(' · ', $over)) . '</p><h1>' . e($eventType['title']) . '</h1>';
     if (trim((string) $event['subtitle']) !== '') {
-        $html .= '<p class="va-untertitel">' . e($event['subtitle']) . '</p>';
+        $html .= '<p class="event-subtitle">' . e($event['subtitle']) . '</p>';
     }
     $time = timeOfDay((int) $event['start']) . '–' . timeOfDay((int) $event['end']) . ' Uhr'
         . ($event['doors_open'] !== null ? ' (Einlass ' . timeOfDay((int) $event['doors_open']) . ' Uhr)' : '');
     $price = (int) $event['price_cents'];
-    $html .= '<dl class="uebersicht va-fakten"><dt>Datum</dt><dd>' . e(date_long((int) $event['start'])) . '</dd>'
+    $html .= '<dl class="summary event-facts"><dt>Datum</dt><dd>' . e(date_long((int) $event['start'])) . '</dd>'
         . '<dt>Uhrzeit</dt><dd>' . e($time) . '</dd>'
         . (Event::venueText($event) !== '' ? '<dt>Ort</dt><dd>' . e(Event::venueText($event)) . '</dd>' : '')
         . '<dt>Preis</dt><dd>' . ($price > 0 ? e(Event::priceText($price)) . ' pro Person' : 'kostenfrei, Anmeldung erforderlich')
-        . (trim((string) $event['price_note']) !== '' ? '<br><span class="klein">' . e($event['price_note']) . '</span>' : '') . '</dd>'
+        . (trim((string) $event['price_note']) !== '' ? '<br><span class="small">' . e($event['price_note']) . '</span>' : '') . '</dd>'
         . ($event['status'] === 'published' ? '<dt>Plätze</dt><dd>' . ($free > 0 ? ($free <= 5 ? 'nur noch ' : '') . $free . ' frei' : 'ausgebucht') . '</dd>' : '')
         . '</dl>';
     if ($event['status'] === 'cancelled') {
-        $html .= '<div class="meldung fehler" role="status"><strong>Diese Veranstaltung ist abgesagt.</strong> Alle Angemeldeten wurden per E-Mail informiert.</div>';
+        $html .= '<div class="alert error" role="status"><strong>Diese Veranstaltung ist abgesagt.</strong> Alle Angemeldeten wurden per E-Mail informiert.</div>';
     } elseif ($free <= 0) {
-        $html .= '<div class="meldung warnung" role="status">Die Veranstaltung ist leider ausgebucht.</div>' . paragraph(setting('contact_note'));
+        $html .= '<div class="alert warning" role="status">Die Veranstaltung ist leider ausgebucht.</div>' . paragraph(setting('contact_note'));
     } elseif (!Event::registrationOpen($event, time())) {
-        $html .= '<div class="meldung warnung" role="status">Die Anmeldung ist geschlossen.</div>' . paragraph(setting('contact_note'));
+        $html .= '<div class="alert warning" role="status">Die Anmeldung ist geschlossen.</div>' . paragraph(setting('contact_note'));
     }
     return $html;
 }
@@ -227,19 +227,19 @@ function event_head(array $eventType, array $event, int $free): string
 /** Beschreibung, Zielgruppe, Ablauf, Referenten, Hinweis zum Ort. */
 function event_info(array $eventType, array $event): string
 {
-    $html = '<div class="einleitung">' . paragraph((string) $eventType['intro']) . '</div>';
+    $html = '<div class="intro">' . paragraph((string) $eventType['intro']) . '</div>';
     if (trim((string) $event['audience']) !== '') {
         $html .= '<h2>Für wen?</h2>' . paragraph((string) $event['audience']);
     }
     if ($agenda = Event::agenda((string) $event['agenda'])) {
-        $html .= '<h2>Ablauf</h2><dl class="uebersicht va-ablauf">';
+        $html .= '<h2>Ablauf</h2><dl class="summary event-agenda">';
         foreach ($agenda as $p) {
             $html .= '<dt>' . e($p['time'] !== '' ? $p['time'] . ' Uhr' : '') . '</dt><dd>' . e($p['title']) . '</dd>';
         }
         $html .= '</dl>';
     }
     if ($speakers = Event::speakers((string) $event['speakers'])) {
-        $html .= '<h2>' . (count($speakers) > 1 ? 'Referenten' : 'Referent') . '</h2><ul class="va-referenten">';
+        $html .= '<h2>' . (count($speakers) > 1 ? 'Referenten' : 'Referent') . '</h2><ul class="event-speakers">';
         foreach ($speakers as $r) {
             $html .= '<li><strong>' . e($r['name']) . '</strong>' . ($r['role'] !== '' ? ', ' . e($r['role']) : '') . '</li>';
         }
@@ -272,12 +272,12 @@ function event_paid(array $eventType, string $sessionId): void
             . '<p>' . ($p['status'] === 'processing'
                 ? 'Ihre Zahlart bestätigt die Zahlung erst nach einiger Zeit. Ihr Platz bleibt so lange reserviert. Sobald die Zahlung bestätigt ist, erhalten Sie die Anmeldebestätigung per E-Mail.'
                 : 'Die Bestätigung von Stripe ist noch nicht da. Bitte laden Sie die Seite in einigen Sekunden neu. Sobald die Zahlung bestätigt ist, erhalten Sie außerdem eine E-Mail.') . '</p>'
-            . '<div class="aktionen links"><a class="knopf" href="' . e(event_type_url($eventType) . '?paid=' . rawurlencode($sessionId)) . '">Neu laden</a></div>',
+            . '<div class="actions left"><a class="btn" href="' . e(event_type_url($eventType) . '?paid=' . rawurlencode($sessionId)) . '">Neu laden</a></div>',
             ['steps' => EVENT_STEPS, 'active' => 'review']);
         return;
     }
     page('Zahlung nicht abgeschlossen', '<h1>Zahlung nicht abgeschlossen</h1><p>Die Zahlung wurde nicht abgeschlossen, Ihre Anmeldung ist deshalb nicht zustande gekommen. '
-        . 'Sie können sich gern erneut anmelden.</p><div class="aktionen links"><a class="knopf primaer" href="' . e(event_type_url($eventType)) . '">Zur Anmeldung</a></div>');
+        . 'Sie können sich gern erneut anmelden.</p><div class="actions left"><a class="btn primary" href="' . e(event_type_url($eventType)) . '">Zur Anmeldung</a></div>');
 }
 
 /** Abbruch auf der Stripe-Zahlseite („Zurück“): Reservierung freigeben. */
@@ -289,7 +289,7 @@ function event_abort(array $eventType, array $event, string $token): void
         redirect(event_type_url($eventType) . '?done=' . rawurlencode($b['token']));
     }
     page('Zahlung abgebrochen', '<h1>Zahlung abgebrochen</h1><p>Sie haben die Zahlung abgebrochen. Ihre Anmeldung ist nicht zustande gekommen, reservierte Plätze sind wieder frei.</p>'
-        . '<div class="aktionen links"><a class="knopf primaer" href="' . e(event_type_url($eventType)) . '">Erneut anmelden</a></div>');
+        . '<div class="actions left"><a class="btn primary" href="' . e(event_type_url($eventType)) . '">Erneut anmelden</a></div>');
 }
 
 function event_done(array $eventType, array $event, string $token): void
@@ -299,19 +299,19 @@ function event_done(array $eventType, array $event, string $token): void
         redirect(event_type_url($eventType));
     }
     $payment = Payments::forBooking((int) $b['id']);
-    $html = '<div class="erfolg-symbol" aria-hidden="true">✓</div>'
+    $html = '<div class="success-icon" aria-hidden="true">✓</div>'
         . '<h1>Sie sind angemeldet</h1>'
         . '<p>Eine Bestätigung mit allen Angaben wurde an <strong>' . e($b['email']) . '</strong> gesendet.</p>'
-        . '<dl class="uebersicht"><dt>Veranstaltung</dt><dd>' . e($eventType['title']) . '</dd>'
+        . '<dl class="summary"><dt>Veranstaltung</dt><dd>' . e($eventType['title']) . '</dd>'
         . '<dt>Termin</dt><dd>' . e(slot_text((int) $b['start'], (int) $b['end'])) . '</dd>'
         . (Event::venueText($event) !== '' ? '<dt>Ort</dt><dd>' . e(Event::venueText($event)) . '</dd>' : '')
         . '<dt>Personen</dt><dd>' . (int) $b['persons'] . '</dd>'
         . ($payment && $payment['status'] === 'paid' ? '<dt>Bezahlt</dt><dd>' . e(Event::priceText((int) $payment['amount_cents'])) . (Payments::invoicesActive() ? ' – die Rechnung kommt per E-Mail' : '') . '</dd>' : '')
         . '</dl>'
         . paragraph((string) $eventType['confirmation'])
-        . '<div class="aktionen links"><a class="knopf" href="' . e(event_type_url($eventType) . '?ics=' . rawurlencode($b['token'])) . '">In meinen Kalender übernehmen</a></div>';
+        . '<div class="actions left"><a class="btn" href="' . e(event_type_url($eventType) . '?ics=' . rawurlencode($b['token'])) . '">In meinen Kalender übernehmen</a></div>';
     if (Booking::cancelPossible($b, $eventType)) {
-        $html .= '<p class="klein">Falls Sie doch nicht kommen können, sagen Sie bitte über den Link in der Bestätigungsmail ab. So wird Ihr Platz für andere frei.</p>';
+        $html .= '<p class="small">Falls Sie doch nicht kommen können, sagen Sie bitte über den Link in der Bestätigungsmail ab. So wird Ihr Platz für andere frei.</p>';
     }
     page('Angemeldet', $html, ['steps' => EVENT_STEPS, 'active' => 'done']);
 }

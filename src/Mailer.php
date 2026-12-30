@@ -38,7 +38,7 @@ final class Mailer
         $textPart = "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n"
             . quoted_printable_encode(str_replace(["\r\n", "\n"], ["\n", "\r\n"], $text));
         if ($attachments) {
-            $limit = 'tb-' . bin2hex(random_bytes(8));
+            $limit = 'pb-' . bin2hex(random_bytes(8));
             $header['Content-Type'] = 'multipart/mixed; boundary="' . $limit . '"';
             $body = "--$limit\r\n$textPart\r\n";
             foreach ($attachments as $a) {
