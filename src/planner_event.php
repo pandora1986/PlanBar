@@ -184,7 +184,7 @@ function planner_event_save(): array
     $typeData = [
         'title' => mb_substr($w['title'], 0, 200), 'slug' => $w['slug'], 'intro' => $w['intro'], 'location' => Event::venueText($eventData),
         'duration' => $minutes, 'interval' => $minutes, 'buffer' => 0, 'lead_time' => 0,
-        'seats' => $w['capacity'], 'cancel_hours' => $w['cancel_hours'], 'calendar_url' => '', 'conflict_urls' => '',
+        'seats' => $w['capacity'], 'cancel_hours' => $w['cancel_hours'], 'calendar_mode' => 'none', 'calendar_url' => '', 'conflict_urls' => '',
         'notification' => $w['notification'], 'confirmation' => $w['confirmation'],
         'active' => $w['status'] === 'draft' ? 0 : 1, 'template_id' => $w['template_id'], 'kind' => 'event', 'user_id' => ME,
     ];

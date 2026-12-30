@@ -24,13 +24,14 @@ Terminplaner und Nutzerverwaltung lassen sich in andere Seiten einbetten, z. B. 
   - Belegte Zeiten werden live per CalDAV gelesen, Serientermine eingeschlossen.
   - Gebuchte Termine werden eingetragen und bei einer Absage wieder entfernt.
   - Weitere Kalender können zusätzlich Zeiten blockieren.
+  - Die Kalender trägt jeder Mitarbeiter einmal in seinem Profil ein. Sie gelten für alle seine Aktionen. Eine Aktion kann stattdessen ohne Kalender laufen oder, selten nötig, einen eigenen Kalender nutzen.
 - **E-Mails**:
   - Bestätigung an den Kunden mit `.ics`-Anhang und Absage-Link.
   - Benachrichtigung ohne `.ics` bei neuen Buchungen und bei Absagen: immer an den Mitarbeiter, dem die Aktion gehört (E-Mail seines Kontos), dazu an optionale weitere Empfänger der Aktion.
 - **Mitarbeiter arbeiten unabhängig**: Jeder sieht im Terminplaner nur seine eigenen Aktionen und Buchungen.
   - Buchungsliste mit Filter, Absage (wahlweise mit Info an den Kunden) und CSV-Export.
   - Vorschau der freien Termine und Verbindungstest zum Kalender.
-  - Profil: Name, E-Mail, Passwort und eigener Kalender-Zugang (Benutzer + Passwort, bei Nextcloud ein App-Passwort). Das Passwort wird mit AES-256-GCM verschlüsselt gespeichert, der Schlüssel liegt in `.env` bzw. `config.php`.
+  - Profil: Name, E-Mail, Passwort, Kalender-Adressen und eigener Kalender-Zugang (Benutzer + Passwort, bei Nextcloud ein App-Passwort). Das Passwort wird mit AES-256-GCM verschlüsselt gespeichert, der Schlüssel liegt in `.env` bzw. `config.php`.
   - **Anmeldung mit der E-Mail-Adresse**: Der Anmeldename der Mitarbeiter ist ihre E-Mail-Adresse (Groß-/Kleinschreibung egal). Ändern kann sie nur die Verwaltung. Ältere Konten ohne E-Mail-Adresse melden sich mit dem bisherigen Benutzernamen an, bis die Verwaltung eine E-Mail-Adresse einträgt.
 - **Nutzerverwaltung**:
   - Mitarbeiter anlegen (vorläufiges Passwort, beim ersten Anmelden muss ein eigenes gesetzt werden), sperren, Passwort zurücksetzen, Kalender-Zugang entfernen.
@@ -230,9 +231,9 @@ PlanBar braucht je Mitarbeiter einen CalDAV-Kalender mit Schreibrecht. Für Next
 1. Optional einen eigenen Kalender für Online-Buchungen anlegen, z. B. „Termine Online“. Der normale Kalender geht auch.
 2. *Persönliche Einstellungen → Sicherheit → Neues App-Passwort erstellen*, Name z. B. „Terminplaner“.
 3. CalDAV-Adresse des Kalenders kopieren: Kalender-App → „…“ am Kalender → *Interne Adresse kopieren*. Das Format ist `https://<host>/remote.php/dav/calendars/<benutzer>/<kalender>/`.
-4. Im Terminplaner unter *Profil* den Nextcloud-Benutzernamen und das App-Passwort eintragen und die Kalender-Adresse in der Aktion.
+4. Im Terminplaner unter *Profil → Kalender (CalDAV)* die Kalender-Adresse, den Nextcloud-Benutzernamen und das App-Passwort eintragen und mit *Speichern und testen* prüfen. Weitere Kalender, die nur belegte Zeiten liefern (z. B. der persönliche), kommen ins Feld darunter.
 
-Andere CalDAV-Server funktionieren genauso: Benutzername und Passwort (bzw. App-Passwort) ins Profil, die CalDAV-Adresse des Kalenders in die Aktion.
+Andere CalDAV-Server funktionieren genauso. Neue Aktionen nutzen automatisch den Kalender aus dem Profil.
 
 Optional: App **Externe Seiten** (External sites) installieren und `https://termine.example.de/planer/` für die Mitarbeiter eintragen, `https://termine.example.de/admin/` nur für die Verwaltung. Damit der Browser die Seiten im Rahmen anzeigt, in der Nutzerverwaltung unter *Einstellungen → Einbetten erlaubt für* die Adresse der Nextcloud eintragen, z. B. `https://cloud.example.de`.
 
@@ -249,7 +250,7 @@ Optional: App **Externe Seiten** (External sites) installieren und `https://term
 4. Das PHP muss `termine/var/` beschreiben können. Der Ordner wird beim ersten Aufruf angelegt.
 5. `https://termine.example.de/admin/` öffnen und unter *Einstellungen* Firmenname, Kontakthinweis und Datenschutz-Link eintragen. Danach *Testmail senden*.
 6. Unter *Mitarbeiter* die Konten anlegen. Die angezeigten Zugangsdaten (Adresse, E-Mail-Adresse als Anmeldename, vorläufiges Passwort) an die Mitarbeiter weitergeben.
-7. Die Mitarbeiter melden sich unter `/planer/` an, setzen ein eigenes Passwort, hinterlegen im Profil ihren Kalender-Zugang und legen ihre erste Aktion an.
+7. Die Mitarbeiter melden sich unter `/planer/` an, setzen ein eigenes Passwort, hinterlegen im Profil ihren Kalender und den Zugang dazu und legen ihre erste Aktion an.
 
 Zugangsdaten gehören nur in `config.php` bzw. `.env`, nie ins Repo (beide stehen in `.gitignore`).
 
@@ -257,7 +258,7 @@ Zugangsdaten gehören nur in `config.php` bzw. `.env`, nie ins Repo (beide stehe
 
 - **Terminplaner/Nutzerverwaltung im iframe**: Die Sitzung nutzt bei HTTPS das Cookie-Attribut `SameSite=None`. Browser, die Cookies von Drittseiten grundsätzlich sperren (Safari, Firefox im strengen Modus), lassen die Anmeldung in „Externe Seiten“ trotzdem scheitern. Dann die Seite in einem neuen Tab öffnen. Am wenigsten Probleme gibt es mit einer Subdomain derselben Domain wie die einbettende Seite (z. B. Nextcloud).
 - **Termine im Kalender verschieben oder löschen**: Bei Einzelterminen (1 Platz) zählt die Kalenderbelegung. Wer einen gebuchten Termin im Kalender verschiebt, blockiert die neue Zeit. Die alte Zeit bleibt aber gesperrt, solange die Buchung im Admin-Bereich nicht abgesagt ist. Absagen deshalb über den Admin-Bereich machen, damit auch der Kunde informiert wird.
-- **Mitarbeiter löschen**: Seine Aktionen samt Buchungen gehen an einen anderen Mitarbeiter. Neue Kalendereinträge laufen dann über dessen Kalender-Zugang, die Kalender-Adressen der Aktionen also ggf. anpassen. Wer nur vorübergehend nicht arbeitet, wird besser gesperrt.
+- **Mitarbeiter löschen**: Seine Aktionen samt Buchungen gehen an einen anderen Mitarbeiter. Neue Termine kommen dann in dessen Kalender aus dem Profil (bei Aktionen mit eigenem Kalender weiter in diesen, aber über den Zugang des neuen Mitarbeiters). Schon eingetragene Termine bleiben, wo sie sind, und werden bei einer Absage dort entfernt. Wer nur vorübergehend nicht arbeitet, wird besser gesperrt.
 - **Bestehende Aktionen ohne Mitarbeiter** (aus der Zeit vor der Nutzerverwaltung) zeigt die Nutzerverwaltung an und ordnet sie einem Mitarbeiter zu.
 - **Mehrere Plätze je Termin**: Dann zählen die Buchungen in der Datenbank. Die eigenen Kalendereinträge der Aktion blockieren in diesem Fall nicht.
 
@@ -314,6 +315,8 @@ docker exec planbar php bin/backup.php /tmp/b.sqlite    # Sicherung von Hand
 ```
 
 Datenbank-Migrationen laufen beim ersten Seitenaufruf nach dem Deploy automatisch.
+
+**Update auf 2.2 (Kalender im Profil):** Die Datenbank wird auf Schema 8 gehoben. Dabei wandert je Mitarbeiter der Kalender seiner zuletzt angelegten aktiven Aktion ins Profil. Aktionen mit genau diesem Kalender nutzen danach das Profil, Aktionen mit abweichendem Kalender behalten ihn als „eigenen Kalender“, Aktionen ohne Kalender bleiben ohne. Für Kunden ändert sich nichts.
 
 **Update auf 2.1 (Online-Zahlung):** `deploy/hetzner-deploy.sh` wie gewohnt. Dabei kommt der Container `planbar-worker` dazu, die Datenbank wird auf Schema 7 gehoben. Ohne Stripe-Schlüssel ändert sich für Besucher nichts. Danach die Schritte unter *Online-Zahlung und Rechnung* in der Nutzerverwaltung.
 

@@ -11,7 +11,7 @@ declare(strict_types=1);
  */
 
 define('PB_ROOT', dirname(__DIR__));
-const PB_VERSION = '2.1.0';
+const PB_VERSION = '2.2.0';
 
 require __DIR__ . '/helpers.php';
 require __DIR__ . '/Db.php';

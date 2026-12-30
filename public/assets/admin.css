@@ -185,3 +185,9 @@ details.feld summary { cursor: pointer; font-weight: 600; margin-bottom: .5rem; 
 .belegung { display: inline-block; min-width: 140px; }
 .belegung .balken { display: block; height: 6px; background: var(--grund); border-radius: 99px; overflow: hidden; margin-top: 4px; }
 .belegung .balken i { display: block; height: 100%; background: var(--akzent); }
+
+/* Aktion: eigene Kalender-Adressen nur bei „Eigener Kalender nur für diese Aktion“ */
+.kalender-wahl .wahl { margin-bottom: 1rem; }
+.kalender-wahl .wahl-option .hilfe { margin: .2rem 0 0; }
+.kalender-eigen { display: none; }
+.kalender-wahl:has(#calendar_mode_own:checked) .kalender-eigen { display: block; }

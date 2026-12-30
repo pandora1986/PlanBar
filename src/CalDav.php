@@ -108,6 +108,14 @@ final class CalDav
     /** @return array{0:int,1:string} */
     private function request(string $method, string $url, ?string $body, array $header): array
     {
+        if (Http::$transport !== null) { // Tests: Kalender-Server nachgebildet
+            $headers = [];
+            foreach ($header as $line) {
+                [$k, $v] = array_map('trim', explode(':', $line, 2));
+                $headers[$k] = $v;
+            }
+            return (Http::$transport)($method, $url, $headers, $body);
+        }
         $ch = curl_init($url);
         $header[] = 'User-Agent: PlanBar/' . PB_VERSION;
         if ($body !== null && !preg_grep('/^Content-Type:/i', $header)) {
