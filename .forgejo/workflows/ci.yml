@@ -28,10 +28,36 @@ jobs:
           done
           echo "$(find public src bin tests -name '*.php' | wc -l) Dateien geprüft"
           exit $rc
+      - name: PHP-Erweiterungen vorhanden
+        # Ohne pdo_sqlite überspringt tests/run.php die Datenbank-Szenarien (Migration, Doppelbuchung, Veranstaltungen) nur mit Hinweis.
+        # In der CI müssen sie laufen, deshalb hier hart prüfen.
+        run: |
+          for ext in pdo_sqlite curl openssl mbstring dom iconv; do
+            php -r "exit(extension_loaded('$ext') ? 0 : 1);" || { echo "::error::PHP-Erweiterung $ext fehlt im Image"; exit 1; }
+          done
       - name: Unit-Tests
         run: php tests/run.php
       - name: Keine Zugangsdaten im Repo
-        run: test ! -e config.php && test ! -e public/config.php && test ! -e deploy/hetzner.sh
+        run: test ! -e config.php && test ! -e public/config.php && test ! -e deploy/hetzner.sh && test ! -e .env
+      - name: Nichts Internes im öffentlichen Spiegel
+        # Das Repo wird öffentlich gespiegelt. Gesucht wird nach privaten Netzadressen, Pfaden zu Zugangsdaten und Schlüsseln;
+        # weitere Begriffe (z. B. Kundennamen) kommen aus der Forgejo-Variable PUBLIC_BLOCKLIST (erweiterte Regex, eine je Zeile),
+        # damit sie nicht selbst im Repo stehen.
+        env:
+          PUBLIC_BLOCKLIST: ${{ vars.PUBLIC_BLOCKLIST }}
+        run: |
+          {
+            echo '192\.168\.[0-9]+\.[0-9]+:[0-9]+'
+            echo '_secrets/'
+            echo '(sk|rk)_(live|test)_[0-9A-Za-z]{10,}'
+            echo 'whsec_[0-9A-Za-z]{10,}'
+            printf '%s\n' "$PUBLIC_BLOCKLIST"
+          } | grep -v -E '^[[:space:]]*(#|$)' > /tmp/sperrliste
+          if git grep -n -I -i -E -f /tmp/sperrliste -- . ':!.forgejo/' ':!public/assets/fonts/'; then
+            echo "::error::Interne Angaben gefunden (siehe oben). Das Repo wird öffentlich gespiegelt."
+            exit 1
+          fi
+          echo "$(wc -l < /tmp/sperrliste) Muster geprüft"
       - name: Deploy-Dateien prüfen (Skript-Syntax, Pfade im Dockerfile)
         run: |
           bash -n deploy/hetzner-deploy.sh

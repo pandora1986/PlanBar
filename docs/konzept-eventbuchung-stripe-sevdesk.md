@@ -1,0 +1,220 @@
+# Konzept: Bezahlte Veranstaltungen mit Stripe und Rechnung aus sevDesk
+
+Stand: 30.12.2026 · Status: Konzept, noch nicht umgesetzt · Grundlage: PlanBar 2 mit Veranstaltungen (Schema-Version 6)
+
+## Ziel
+
+Ein Interessent meldet sich über die Webseite zu einer kostenpflichtigen Veranstaltung an und bezahlt direkt per Stripe. Danach bekommt er automatisch eine Rechnung aus dem sevDesk-Konto des Betreibers, die dort schon als bezahlt verbucht ist. Kostenlose Veranstaltungen und Termine laufen weiter wie bisher.
+
+Das Ganze ist ein **Zusatzmodul**: Ohne Stripe-Schlüssel bleibt PlanBar genau wie heute. Der sevDesk-Teil lässt sich zusätzlich abschalten. Dann gibt es Zahlung ohne automatische Rechnung.
+
+## Ergebnis in Kürze
+
+Das geht mit der vorhandenen API von Stripe und sevDesk. Einen fertigen Baustein dafür gibt es nicht, PlanBar verbindet die beiden Dienste selbst:
+
+- **Stripe Checkout** übernimmt die Zahlung. PlanBar legt je Anmeldung eine Checkout-Sitzung an und leitet den Kunden dorthin weiter. Ein **Webhook** und ein Abgleich im Hintergrund melden PlanBar zuverlässig, dass bezahlt wurde.
+- **sevDesk** erstellt die Rechnung über die REST-API: Kontakt anlegen, Rechnung als Entwurf speichern, per E-Mail versenden, als bezahlt verbuchen. Die Aufrufe zum Anlegen von Kontakt und Rechnungsentwurf sind in einem anderen Projekt schon gegen ein echtes Konto erprobt (siehe Abschnitt 3).
+- Beides geht ohne Bibliotheken, mit reinem HTTP über `curl` und `hash_hmac`. Das passt zu PlanBar (kein Composer).
+
+Geschätzter Aufwand: Stufe 1 (Zahlung, Rechnung, Tests, Staging) etwa 4 Tage, Stufe 2 (Absage mit Erstattung und Stornorechnung) etwa 2 Tage.
+
+Verworfen:
+
+| Alternative | Warum nicht |
+|---|---|
+| Rechnung von Stripe (`invoice_creation` in Checkout) | Rechnungen kämen aus Stripe mit eigenem Nummernkreis statt aus sevDesk, und die Funktion kostet extra. |
+| sevDesk-Erweiterung „Stripe by MiracleSync“ (ab 11 €/Monat) | Sie importiert Stripe-Zahlungen, Gebühren und *Stripe*-Rechnungen nach sevDesk, erstellt aber keine sevDesk-Rechnung je Anmeldung. Für den Abgleich der Auszahlungen vielleicht nützlich (Abschnitt 7). |
+| Stripe Payment Links (ein fester Link je Veranstaltung) | Keine Zuordnung zur einzelnen Anmeldung, keine Platzreservierung, kein Ablauf. Bei begrenzten Plätzen ungeeignet. |
+
+## 1. Ablauf
+
+```
+Webseite ──„Jetzt anmelden“──▶ Anmeldeseite (Personen, Rechnungsangaben, Prüfen)
+                                    │ 1. Buchung status = 'pending_payment', Plätze reserviert
+                                    │ 2. Checkout-Sitzung bei Stripe (30 Min. gültig)
+                                    ▼
+                               Stripe-Zahlseite ──bezahlt──▶ PlanBar „Danke“ (fragt Stripe selbst ab)
+                                    │
+                                    │ 3. Webhook checkout.session.completed (signiert)
+                                    ▼
+                          PlanBar: status = 'confirmed', Bestätigungsmails wie heute
+                                    │ 4. Rechnungsauftrag
+                                    ▼
+                          Hintergrundlauf: sevDesk Kontakt → Rechnung → versenden → als bezahlt buchen
+```
+
+1. **Anmeldung:** wie heute auf der Anmeldeseite der Veranstaltung (`src/event_page.php`). Ist `events.price_cents > 0` und das Modul aktiv, kommen im Schritt „Ihre Daten“ die Rechnungsangaben dazu: optional Firma und USt-IdNr., Anschrift. Name und E-Mail gibt es schon. PlanBar erfasst diese Angaben selbst, nicht Stripe. So liegen sie an einer Stelle und gehen unverändert auf die Rechnung. Der Knopf heißt dann „Weiter zur Zahlung“ statt „Verbindlich anmelden“.
+2. **Reservierung:** `Event::register()` legt die Buchung unter der vorhandenen Datenbanksperre (`BEGIN IMMEDIATE`) mit `status = 'pending_payment'` an, nicht mit `'confirmed'`. Damit nicht überbucht wird, während jemand bezahlt, zählen offene Zahlungen als belegte Plätze. Betroffen sind alle Stellen, die heute nur `status = 'confirmed'` zählen: `Event::taken()`, `Event::publicList()` und die Teilnehmerliste im Terminplaner. Am besten über eine gemeinsame Konstante, z. B. `Event::SEAT_STATUSES = ['confirmed', 'pending_payment']`. Bestätigungsmails gehen erst nach der Zahlung raus.
+3. **Checkout-Sitzung** (`POST https://api.stripe.com/v1/checkout/sessions`, formularkodiert):
+   - `mode=payment`
+   - eine Position mit `price_data` (EUR, Bruttopreis je Person, Name „Teilnahme <Titel> am <Datum>“) und `quantity` = Personenzahl
+   - `customer_email`
+   - `client_reference_id` = Buchungs-ID
+   - `metadata[booking]` und `metadata[event_type]`
+   - `expires_at` = jetzt + 30 Minuten (das Minimum bei Stripe)
+   - `success_url=<base_url>/<adresse>?paid={CHECKOUT_SESSION_ID}` und `cancel_url` zurück zur Anmeldeseite
+
+   PlanBar speichert die Sitzungs-ID und leitet mit `303` auf `session.url` weiter. Schlägt das Anlegen fehl, wird die Buchung sofort wieder freigegeben, und die Seite zeigt eine verständliche Meldung.
+4. **Zahlung bei Stripe.** Die Zahlarten werden im Stripe-Dashboard gewählt. Für den Anfang nur sofort bestätigte Zahlarten aktivieren (Karte, Apple Pay, Google Pay). Verzögerte Zahlarten wie SEPA-Lastschrift melden „bezahlt“ erst Tage später (`checkout.session.async_payment_succeeded` bzw. `…_failed`). Das Konzept berücksichtigt sie, eingeschaltet werden sie aber erst bei Bedarf.
+5. **Webhook** `POST /api/stripe-webhook.php`:
+   - Signatur prüfen: Kopfzeile `Stripe-Signature` (`t=…,v1=…`), HMAC-SHA256 über `t + "." + roher Body` mit dem `whsec_`-Geheimnis, höchstens 5 Minuten Abweichung, Vergleich mit `hash_equals`.
+   - `checkout.session.completed` mit `payment_status=paid`: Buchung von `pending_payment` auf `confirmed` setzen, `Booking::sendMails($booking, $eventType, 'new')` wie bei kostenlosen Veranstaltungen, Rechnungsauftrag anlegen.
+   - `checkout.session.expired`: Buchung auf `expired` setzen, die Plätze werden frei.
+   - **Idempotent:** Stripe liefert Ereignisse bis zu drei Tage lang erneut und ohne feste Reihenfolge. Jede Sitzung wird genau einmal verarbeitet: Statuswechsel nur von `pending_payment` aus, unter der Datenbanksperre, dazu die Ereignis-IDs in einer eigenen Tabelle. Die Antwort `200` kommt sofort, sevDesk läuft getrennt.
+6. **Danke-Seite:** Sie fragt die Sitzung selbst bei Stripe ab (`GET /v1/checkout/sessions/{id}`) und verbucht die Zahlung, falls der Webhook noch nicht da war. Das empfiehlt Stripe, und so funktioniert die Zahlung auch dort, wo Stripe keinen Webhook zustellen kann (Staging, siehe Abschnitt 8).
+7. **Abgleich im Hintergrund:** Der Hintergrundlauf (Abschnitt 2) fragt Buchungen, die länger als 35 Minuten auf `pending_payment` stehen, bei Stripe ab. Er verbucht sie oder lässt sie ablaufen. So bleibt kein Platz hängen, wenn ein Webhook verloren geht.
+
+## 2. Rechnung aus sevDesk
+
+Die Rechnung entsteht in einem **Hintergrundlauf** `bin/worker.php`, nicht im Webhook. sevDesk ist langsamer und hat ein unveröffentlichtes Rate-Limit, Stripe will aber schnell eine Antwort.
+
+- **Docker:** Das Image hat keinen Cron. `deploy/docker-compose.yml` bekommt einen zweiten Dienst `worker` mit demselben Image und demselben Volume. Er ruft in einer Schleife einmal pro Minute `php bin/worker.php` auf.
+- **Webhosting:** ein Cronjob im Minutentakt.
+
+Je bestätigter, bezahlter Buchung ohne fertige Rechnung:
+
+1. **Kontakt** suchen bzw. anlegen:
+   - Suche über die E-Mail.
+   - Neu: `POST /Contact`, Kategorie Kunde (3), als Person (`surename`/`familyname`) oder Firma (`name`).
+   - Anschrift über `POST /ContactAddress` (Kategorie Rechnungsanschrift), E-Mail über `POST /CommunicationWay`.
+2. **Rechnungsentwurf** `POST /Invoice/Factory/saveInvoice`:
+   - Position „Teilnahme <Titel>, <Datum>“, Menge = Personen, Bruttopreis (`showNet=0`), Steuersatz aus der Konfiguration
+   - `taxRule` = 1, `contactPerson` aus `GET /SevUser`, `paymentMethod` = Zahlungsart „Stripe/Online-Zahlung“ des Kontos
+   - Anschriftsblock `address`
+   - Leistungsdatum = Tag der Veranstaltung
+   - Fußtext „Bereits bezahlt per Stripe am <Datum>. Vielen Dank.“
+
+   Die zurückgegebene Rechnungs-ID wird **sofort** gespeichert. So entsteht bei einem Abbruch keine zweite Rechnung.
+3. **Versand** `POST /Invoice/{id}/sendViaEmail` mit `toEmail`, `subject`, `text`. Laut API-Beschreibung markiert das die Rechnung als versendet. Der Versand steht damit auch in sevDesk, und die Mail kommt mit dem sevDesk-Layout und PDF.
+4. **Als bezahlt buchen** `PUT /Invoice/{id}/bookAmount`:
+   - `amount` = Bruttobetrag, `date` = Zahltag, `type` = `FULL_PAYMENT`
+   - `checkAccount` = Verrechnungskonto „Stripe“
+
+   Das Verrechnungskonto wird einmalig angelegt (`POST /CheckAccount/Factory/clearingAccount`, Typ offline). Auf einem solchen Konto legt sevDesk den Zahlungseingang selbst an, eine Banktransaktion ist nicht nötig. Die Rechnung hat danach den Status 1000 (bezahlt).
+5. **Speichern:** Rechnungsnummer und Status an der Zahlung. Der Terminplaner zeigt sie in der Teilnehmerliste der Veranstaltung.
+
+**Fehler:** Schlägt ein Schritt fehl, setzt der nächste Lauf genau dort wieder an (Schritte `contact`, `draft`, `sent`, `booked`). Nach 5 Fehlversuchen oder 24 Stunden bekommt der Mitarbeiter, dem die Veranstaltung gehört, eine Mail. Die Zahlung bleibt davon unberührt, der Kunde ist angemeldet.
+
+**Nur erlaubte Aufrufe:** Wie im anderen Projekt bekommt der sevDesk-Client eine feste Liste der erlaubten Endpunkte. Alles andere wirft eine Ausnahme.
+
+## 3. Bekannte Stolperstellen bei sevDesk
+
+Diese Punkte sind in einem anderen Projekt gegen ein echtes sevDesk-Konto belegt:
+
+- Die Nutzdaten für `saveInvoice` müssen JSON sein. Formularkodiert kommt eine irreführende Fehlermeldung zu `invoiceType`.
+- `taxRule` und `contactPerson` sind Pflicht. Fehlt `contactPerson`, kommt ein roher SQL-Fehler.
+- Prozentangaben als Bruchteil (0,19), nicht als 19.
+- `PUT /Invoice/{id}` mit `status` gibt es nicht mehr. Der Status ändert sich nur über die Aktionen (`sendViaEmail`, `sendBy`, `bookAmount`).
+- Anschriften und E-Mail-Adressen sind eigene Objekte (`ContactAddress`, `CommunicationWay`), nicht Felder am Kontakt.
+
+Dort ebenfalls noch **nicht** gegen das echte Konto geprüft: der Weg vom Entwurf zur versendeten und bezahlten Rechnung (`sendViaEmail`, `sendBy`, `bookAmount`). Siehe Abschnitt 9.
+
+## 4. Absage und Erstattung (Stufe 2)
+
+- **Absage durch den Kunden** über den vorhandenen Link `storno.php?t=…`. Ob und wie viel erstattet wird, legt die Veranstaltung fest: neue Felder für Frist und Erstattungsanteil, als Vorgabe in den Einstellungen und je Veranstaltung änderbar.
+- **Erstattung** über `POST /v1/refunds` mit `payment_intent` (Teilbetrag möglich), ausgelöst aus `Booking::cancel()` oder von Hand im Stripe-Dashboard. Stripe behält seine Gebühr dabei ein.
+- **Webhook** `refund.created` bzw. `charge.refunded`: Zur ursprünglichen Rechnung entsteht in sevDesk eine Stornorechnung bzw. Gutschrift. Die genauen Aufrufe dafür sind noch zu prüfen. Die Zahlung bekommt den Status `refunded`.
+- **Absage der ganzen Veranstaltung** (`Event::cancelEvent()`): Alle bezahlten Anmeldungen werden voll erstattet, die Teilnehmer bekommen die vorhandene Absagemail mit einem Hinweis auf die Erstattung.
+
+## 5. Einstellungen
+
+Je Veranstaltung (Terminplaner, *Veranstaltung bearbeiten*):
+
+- Preis je Person (brutto, gibt es schon: `price_cents`), „Online bezahlen“ an oder aus (Standard an, sobald das Modul aktiv ist), in Stufe 2 Stornofrist und Erstattungsanteil.
+
+Global (`.env` bzw. `config.php`, nie im Repo):
+
+| Variable | `config.php` | Inhalt |
+|---|---|---|
+| `PB_STRIPE_SECRET_KEY` | `stripe.secret_key` | Eingeschränkter Stripe-Schlüssel (`rk_…`) nur mit den nötigen Rechten: Checkout Sessions schreiben, PaymentIntents lesen, Refunds schreiben. Leer = Modul aus. |
+| `PB_STRIPE_WEBHOOK_SECRET` | `stripe.webhook_secret` | `whsec_…` des Webhook-Endpunkts |
+| `PB_SEVDESK_TOKEN` | `sevdesk.token` | API-Token des sevDesk-Kontos. Er hat vollen Kontozugriff, eingeschränkte Rechte bietet sevDesk nicht. Leer = keine automatische Rechnung. |
+| `PB_SEVDESK_API_URL` | `sevdesk.api_url` | Standard `https://my.sevdesk.de/api/v1`. In Tests und auf Staging die Simulation. |
+| `PB_SEVDESK_PAYMENT_METHOD`, `PB_SEVDESK_CHECK_ACCOUNT` | `sevdesk.payment_method`, `sevdesk.check_account` | IDs aus `GET /PaymentMethod` bzw. `GET /CheckAccount`. Alternativ in der Nutzerverwaltung auswählbar. |
+| `PB_INVOICE_TAX_RATE` | `invoice.tax_rate` | Steuersatz der Rechnungen, Standard 19 |
+
+Im Stripe-Dashboard:
+
+- Webhook-Endpunkt `<base_url>/api/stripe-webhook.php` mit den Ereignissen `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `refund.created`.
+- **Automatische Belege aus** (*Einstellungen → Geschäft → Kunden-E-Mails → Erfolgreiche Zahlungen*), sonst bekommt der Kunde zwei Belege. `receipt_email` nicht setzen und `invoice_creation` aus lassen (Standard).
+
+Die Nutzerverwaltung zeigt unter *Systemstatus*, ob das Modul aktiv ist und ob die Verbindung zu Stripe und sevDesk klappt (nur lesende Aufrufe).
+
+## 6. Datenmodell (Schema-Version 7)
+
+- `bookings.status` bekommt die neuen Werte `pending_payment` und `expired`. Die Spalte gibt es schon, sie muss nur in der Logik ergänzt werden.
+- Neue Tabelle `payments`, damit die Buchungstabelle schlank bleibt und das Modul abgrenzbar ist:
+  - `booking_id` (eindeutig), `amount_cents`, `currency`, `status` (`open`, `paid`, `failed`, `expired`, `refunded`), `paid_at`
+  - `stripe_session`, `stripe_payment_intent`
+  - Rechnungsangaben: `company`, `vat_id`, `street`, `postal_code`, `city`, `country`
+  - `sevdesk_contact`, `sevdesk_invoice`, `invoice_number`, `invoice_step`, `invoice_error`, `invoice_attempts`
+- Neue Tabelle `stripe_events` (Ereignis-ID, Typ, Zeit) gegen doppelte Verarbeitung.
+- Neue Spalte `events.online_payment` (0/1).
+
+Die öffentliche Liste `api/events.php` bleibt bei `"version": 1`: `price_cents` und `seats_free` gibt es schon. `seats_free` zählt künftig auch reservierte Plätze mit.
+
+## 7. Buchhaltung, Steuer, Recht – mit der Steuerberatung abstimmen
+
+- **Stripe-Auszahlungen:** Stripe zahlt gesammelt und abzüglich Gebühren aufs Bankkonto. Offen ist, wie das Verrechnungskonto „Stripe“ samt Gebühren mit der Bank abgeglichen wird. Möglichkeiten:
+  - von Hand in sevDesk, monatlich
+  - MiracleSync, das Stripe-Zahlungen und -Gebühren als Buchungen importiert. Vorher prüfen, dass es keine doppelten Einnahmen erzeugt.
+  - die Stripe-Berichte als CSV-Importkonto in sevDesk
+- **Umsatzsteuer:** Angenommen sind 19 %. Ob für bestimmte Seminare eine Steuerbefreiung greift, klärt die Steuerberatung.
+- **E-Rechnung:** Für Privatkunden ist keine nötig. Für Firmenkunden kann sevDesk eine E-Rechnung (ZUGFeRD) erzeugen (`propertyIsEInvoice`). Dafür braucht es zusätzliche Pflichtangaben, u. a. `buyerReference` am Kontakt. Ab wann die Ausstellung Pflicht ist, klärt die Steuerberatung.
+- **Widerrufsrecht und Bedingungen:** Für Veranstaltungen an einem festen Termin gibt es eine Ausnahme vom Widerrufsrecht. Ob sie hier greift, außerdem Stornobedingungen, Zahlungshinweis auf der Anmeldeseite und Datenschutzerklärung (Stripe als Zahlungsdienstleister, sevDesk als Auftragsverarbeiter) vor dem Start rechtlich prüfen lassen.
+- **Ein Konto je Installation:** Stripe- und sevDesk-Konto gehören derselben Firma. Mehrere Firmen in einer Installation sind nicht vorgesehen.
+
+## 8. Tests, CI und Staging
+
+- **Unit-Tests** (`tests/run.php`, ohne Netz):
+  - Signaturprüfung mit selbst signierten Ereignissen, auch mit falscher Signatur, zu alter Zeit und doppeltem Ereignis
+  - Platzzählung mit offenen Zahlungen
+  - Ablauf der Reservierung
+  - Aufbau der sevDesk-Rechnung (Positionen, Brutto, Steuersatz)
+  - Wiederaufnahme nach einem Fehler in jedem Schritt
+- **Simulationen statt echter Dienste:**
+  - `tests/FakeStripe.php` und `tests/FakeSevdesk.php` als kleine lokale HTTP-Endpunkte, die die Antworten der echten APIs nachbilden (Muster: `FakeOnOffice.php` im Webseiten-Projekt).
+  - Die Basis-URLs sind konfigurierbar (`stripe.api_url`, `sevdesk.api_url`), deshalb ändert sich am Produktivcode nichts.
+- **Staging:**
+  - Zahlung mit Stripe im **Testmodus**. Laut CI-Regeln ist das erlaubt. Der Testschlüssel kommt als Forgejo-Secret `STRIPE_TEST_SECRET_KEY` in die Staging-`config.php`. Fehlt er, bleibt das Modul auf Staging aus.
+  - Stripe kann das interne Staging nicht per Webhook erreichen. Danke-Seite und Hintergrundabgleich verbuchen die Zahlung dort trotzdem (Abschnitt 1, Punkte 6 und 7).
+  - Für Handtests mit Webhook leitet `stripe listen --events=checkout.session.completed,checkout.session.expired --forward-to …` die Testereignisse weiter.
+  - sevDesk hat kein bekanntes Testkonto. Auf Staging läuft deshalb immer die Simulation, die Rechnungs-Mails gehen an das zentrale Mailpit.
+- **CI:**
+  - Die Pipeline prüft schon jetzt, dass `pdo_sqlite` im Test-Image vorhanden ist. Damit können die Datenbank-Szenarien nicht unbemerkt übersprungen werden.
+  - Mit dem Modul kommt ein Staging-Durchlauf dazu: Anmeldung zu einer kostenpflichtigen Demo-Veranstaltung, simulierte Zahlung, Rechnung aus der Simulation als Mail im Mailpit.
+- **Vor dem Start einmal echt:** mit Freigabe eine Testrechnung im echten sevDesk-Konto, danach storniert. Dazu eine echte Zahlung über einen kleinen Betrag, danach erstattet.
+
+## 9. Vor der Umsetzung zu prüfen
+
+Mit Stripe-Testschlüssel bzw. einmal im echten sevDesk-Konto:
+
+1. Vergibt `sendViaEmail` die Rechnungsnummer und setzt den Status auf 200?
+2. `bookAmount`: Format von `date` (laut API eine Zahl, vermutlich Unix-Zeit) und Wirkung auf einem Verrechnungskonto
+3. Feld für das Leistungsdatum an der Rechnung (`deliveryDate`)
+4. Aufrufe für Stornorechnung und Gutschrift (Stufe 2)
+5. Stripe: genaue Feldnamen von `price_data` und `customer_details` an einer echten Testsitzung
+
+## 10. Entscheidungen
+
+- Zahlarten zum Start: nur Karte und Wallets (Empfehlung) oder auch SEPA und Klarna?
+- Rechnung sofort nach der Zahlung (Empfehlung) oder erst nach der Veranstaltung?
+- Stornoregeln: Frist und Erstattungsanteil als Vorgabe, je Veranstaltung änderbar?
+- Firmenkunden mit USt-IdNr. und E-Rechnung von Anfang an oder später?
+- Gibt es weiterhin kostenpflichtige Veranstaltungen **ohne** Online-Zahlung (Zahlung vor Ort bzw. auf Rechnung)? Dann bleibt der heutige Weg „Verbindlich anmelden“ je Veranstaltung wählbar.
+
+## Quellen
+
+- Stripe:
+  - Checkout Quickstart: https://docs.stripe.com/checkout/quickstart
+  - Fulfillment: https://docs.stripe.com/checkout/fulfillment
+  - Webhooks: https://docs.stripe.com/webhooks
+  - Checkout-Sessions-API: https://docs.stripe.com/api/checkout/sessions/create
+  - Belege: https://docs.stripe.com/receipts
+  - Erstattungen: https://docs.stripe.com/refunds
+  - Payment Links: https://docs.stripe.com/payments/payment-links
+  - Tests: https://docs.stripe.com/testing
+  - CLI: https://docs.stripe.com/cli/listen
+- sevDesk:
+  - OpenAPI-Spezifikation: https://api.sevdesk.de/openapi.yaml (Invoice: `saveInvoice`, `sendViaEmail`, `sendBy`, `bookAmount`, `getPdf`, `getXml`; CheckAccount: `Factory/clearingAccount`)
+  - Integration Stripe by MiracleSync: https://sevdesk.de/integrationen/stripe-by-miraclesync/
