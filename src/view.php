@@ -14,10 +14,7 @@ function asset(string $file): string
     return base_url() . '/assets/' . $file . '?v=' . $v;
 }
 
-/**
- * Öffentliche Seite ausgeben.
- * @param array{schritte?:array<string,string>,aktiv?:string,breit?:bool,vorlage?:?array,vorspann?:string,skript?:string} $opt
- */
+/** @param array{steps?:array<string,string>,active?:string,wide?:bool,template?:?array,preamble?:string,script?:string} $opt */
 function page(string $title, string $content, array $opt = []): void
 {
     $template = array_key_exists('template', $opt) ? $opt['template'] : Templates::active();
@@ -30,7 +27,7 @@ function page(string $title, string $content, array $opt = []): void
         $num = 1;
         foreach ($opt['steps'] as $key => $label) {
             $active = $key === ($opt['active'] ?? '');
-            $class = $active ? 'active' : ($reached ? 'done' : ''); // CSS-Klassen
+            $class = $active ? 'active' : ($reached ? 'done' : '');
             $steps .= '<li class="' . $class . '"' . ($active ? ' aria-current="step"' : '') . '><span class="num">' . $num++ . '</span><span class="label">' . e($label) . '</span></li>';
             if ($active) {
                 $reached = false;
@@ -148,15 +145,7 @@ function check_csrf(): void
     }
 }
 
-/**
- * Terminauswahl: Monatskalender mit hervorgehobenen freien Tagen, daneben die Uhrzeiten des gewählten Tags.
- * Ohne JavaScript schicken Tag- und Monatsknöpfe das Formular ab (Felder „tag“ bzw. „monat“),
- * mit assets/booking.js wird ohne Neuladen umgeschaltet. Ein Klick auf eine Uhrzeit sendet „slot“.
- *
- * @param list<array{beginn:int,frei?:int}> $frei freie Termine, aufsteigend
- * @param string $tag   gewünschter Tag (Y-m-d), sonst Tag des gewählten Termins bzw. erster freier Tag
- * @param string $monat angezeigter Monat (Y-m); ohne gültigen Tag wird dessen erster freier Tag gewählt
- */
+/** @param list<array{start:int,free?:int}> $free */
 function slot_picker_html(array $free, int $slot = 0, string $day = '', string $month = '', bool $multiple = false): string
 {
     $days = [];
@@ -166,7 +155,6 @@ function slot_picker_html(array $free, int $slot = 0, string $day = '', string $
     if (!$days) {
         return '';
     }
-    // Alle Monate vom ersten bis zum letzten freien Tag
     $months = [];
     $m = new DateTimeImmutable(substr((string) array_key_first($days), 0, 7) . '-01', tz());
     $until = new DateTimeImmutable(substr((string) array_key_last($days), 0, 7) . '-01', tz());

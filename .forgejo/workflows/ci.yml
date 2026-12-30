@@ -1,12 +1,3 @@
-# Pipeline PlanBar: PHP-Syntax + Unit-Tests → (main) Deploy auf PHP-Staging → Seiten antworten
-# Läuft nur auf dem ursprünglichen Entwicklungsserver (Forgejo-Runner mit eigenen Images); für eigene Installationen nicht nötig.
-# Staging: Port 8096 auf dem CI-Server, dessen Adresse aus der Forgejo-Variable CI_HOST kommt (Konto- oder Repo-Variable,
-#   z. B. CI_HOST=ci.intern). Test-Kalender (Radicale, nur im Docker-Netz), keine echten Zugangsdaten.
-#   Demo-Aktion /demo gehört dem Mitarbeiter demo@example.invalid (anfangs ohne Passwort: in der Nutzerverwaltung zurücksetzen).
-#   Test-CalDAV-Zugang im Profil: Benutzer „buchung“, Passwort beliebig (Radicale prüft nicht).
-#   Kalender: http://staging-planbar-caldav:5232/buchung/termine/ · Container staging-planbar, Volume ci-staging-php/PlanBar
-#   (html/ = public/, src/, bin/, var/, config.php; var/ bleibt erhalten, config.php wird neu geschrieben mit gleichem secret_key und Admin-Passwort).
-#   Online-Zahlung: Stripe-Testmodus über das Forgejo-Secret STRIPE_TEST_SECRET_KEY (optional), sevDesk als Simulation. Beispiel: /demo-seminar.
 name: CI
 
 on:
@@ -18,7 +9,7 @@ jobs:
     name: PHP prüfen und testen
     runs-on: docker
     container:
-      image: ci-php-cli:8.3 # PHP 8.3 wie auf Hetzner
+      image: ci-php-cli:8.3
     steps:
       - uses: actions/checkout@v4
       - name: php -l für alle Dateien
@@ -30,8 +21,6 @@ jobs:
           echo "$(find public src bin tests -name '*.php' | wc -l) Dateien geprüft"
           exit $rc
       - name: PHP-Erweiterungen vorhanden
-        # Ohne pdo_sqlite überspringt tests/run.php die Datenbank-Szenarien (Migration, Doppelbuchung, Veranstaltungen) nur mit Hinweis.
-        # In der CI müssen sie laufen, deshalb hier hart prüfen.
         run: |
           for ext in pdo_sqlite curl openssl mbstring dom iconv; do
             php -r "exit(extension_loaded('$ext') ? 0 : 1);" || { echo "::error::PHP-Erweiterung $ext fehlt im Image"; exit 1; }
@@ -41,9 +30,6 @@ jobs:
       - name: Keine Zugangsdaten im Repo
         run: test ! -e config.php && test ! -e public/config.php && test ! -e deploy/hetzner.sh && test ! -e .env
       - name: Nichts Internes im öffentlichen Spiegel
-        # Das Repo wird öffentlich gespiegelt. Gesucht wird nach privaten Netzadressen, Pfaden zu Zugangsdaten und Schlüsseln;
-        # weitere Begriffe (z. B. Kundennamen) kommen aus der Forgejo-Variable PUBLIC_BLOCKLIST (erweiterte Regex, eine je Zeile),
-        # damit sie nicht selbst im Repo stehen.
         env:
           PUBLIC_BLOCKLIST: ${{ vars.PUBLIC_BLOCKLIST }}
         run: |
@@ -88,15 +74,9 @@ jobs:
           rm -rf "$TARGET/src" "$TARGET/bin" && cp -a src bin "$TARGET"/
           find "$TARGET/html" -mindepth 1 -delete
           cp -a public/. "$TARGET/html"/
-          # Staging-Konfiguration: Test-Kalender, keine echten Zugangsdaten. Mails gehen per mail() (msmtp) nur an das zentrale Mailpit (Port 8025 auf dem CI-Server).
-          # Das Admin-Passwort wird einmalig von Hand gesetzt (siehe README).
-          # Eine config.php aus PlanBar 1 (deutsche Schlüssel) wird ersetzt; das Admin-Passwort muss dann neu gesetzt werden.
           if [ -f "$TARGET/config.php" ] && ! grep -q "'secret_key'" "$TARGET/config.php"; then
             mv "$TARGET/config.php" "$TARGET/config.php.v1"
           fi
-          # config.php wird bei jedem Deploy neu geschrieben; secret_key und Admin-Passwort bleiben erhalten.
-          # Online-Zahlung: Stripe im Testmodus mit dem Forgejo-Secret STRIPE_TEST_SECRET_KEY (fehlt es, kann der Testschlüssel
-          # in der Nutzerverwaltung eingetragen werden), sevDesk immer als Simulation – auf Staging entstehen keine echten Rechnungen.
           TARGET_CONFIG="$TARGET/config.php" php <<'PHP'
           <?php
           $file = getenv('TARGET_CONFIG');
@@ -119,13 +99,10 @@ jobs:
               . "// Wird bei jedem Deploy aus der Pipeline neu geschrieben (secret_key und Admin-Passwort bleiben).\nreturn " . var_export($config, true) . ";\n");
           echo 'Staging-Konfiguration geschrieben, Stripe: ' . ($stripe !== '' ? 'Testschlüssel aus Forgejo' : 'Schlüssel aus der Nutzerverwaltung, falls dort eingetragen') . "\n";
           PHP
-          # Beispiel-Aktion „demo“ anlegen, falls noch nicht vorhanden
           php "$TARGET/bin/demo.php" "http://staging-planbar-caldav:5232/buchung/termine/"
-          # Beispiel-Veranstaltungen „demo-veranstaltung“ und „demo-seminar“ (25 €; werden in die Zukunft verschoben, wenn sie vorbei sind)
           php "$TARGET/bin/demo-event.php"
-          # Hintergrundlauf einmal (Staging hat keinen Worker-Dienst): offene Test-Zahlungen abgleichen, Rechnungen der Simulation
           php "$TARGET/bin/worker.php" -v
-          chown -R 33:33 "$TARGET" # www-data
+          chown -R 33:33 "$TARGET"
       - name: Seiten antworten
         env:
           CI_HOST: ${{ vars.CI_HOST }}
@@ -143,13 +120,10 @@ jobs:
           code=$(curl -s -o /dev/null -w "%{http_code}" "$B/api/stripe-webhook.php"); echo "$code /api/stripe-webhook.php (GET)"; [ "$code" = 405 ] || exit 1
           code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H 'Stripe-Signature: t=1,v1=00' -d '{}' "$B/api/stripe-webhook.php"); echo "$code /api/stripe-webhook.php (ohne gültige Signatur)"
           [ "$code" = 400 ] || [ "$code" = 503 ] || exit 1
-          # Terminauswahl der Demo-Aktion lädt (Kalender erreichbar, Fragen-Schritt gültig)
           html=$(curl -fsS -X POST "$B/demo" --data-urlencode "target=appointment" \
             --data-urlencode "answers[1]=Mietergespräch und Bestandsaufnahme der Wohnung")
           grep -q 'Termin wählen' <<<"$html" || { echo "Terminauswahl nicht erreicht"; exit 1; }
           grep -q 'nicht geladen werden' <<<"$html" && { echo "Kalender nicht erreichbar"; exit 1; }
-          # Veranstaltungen: öffentliche Liste und Anmeldeseite
-          # Antworten erst vollständig lesen: „curl | grep -q“ bricht bei langen Antworten mit SIGPIPE ab (pipefail)
           events=$(curl -fsS "$B/api/events.php")
           for slug in demo-veranstaltung demo-seminar; do
             grep -q "\"slug\": \"$slug\"" <<<"$events" || { echo "Demo-Veranstaltung $slug fehlt in /api/events.php"; exit 1; }
@@ -158,7 +132,6 @@ jobs:
           grep -q '<h2>Anmeldung</h2>' <<<"$signup" || { echo "Anmeldeformular der Demo-Veranstaltung fehlt"; exit 1; }
           headers=$(curl -fsS -D - -o /dev/null "$B/api/events.php")
           grep -qi '^access-control-allow-origin: \*' <<<"$headers" || { echo "CORS-Header fehlt"; exit 1; }
-          # Online-Zahlung: Anmeldeseite des bezahlten Beispiels; mit Stripe-Testschlüssel führt die Anmeldung zur Zahlseite von Stripe
           page=$(curl -fsS "$B/demo-seminar")
           grep -q '25 € pro Person' <<<"$page" || { echo "Preis der Demo-Seminar-Seite fehlt"; exit 1; }
           if grep -q '<h3>Rechnungsanschrift</h3>' <<<"$page"; then

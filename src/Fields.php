@@ -1,7 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/** Frei definierbare Formularfelder einer Aktion: Darstellung, Prüfung, Textausgabe. */
 final class Fields
 {
     public const TYPES = [
@@ -37,7 +36,6 @@ final class Fields
         return array_values(array_filter(array_map('trim', preg_split('/\R/', (string) $field['options'])), fn ($o) => $o !== ''));
     }
 
-    /** Eingabe normalisieren: string oder Liste (mehrfach). */
     public static function value(array $field, mixed $raw): string|array
     {
         if ($field['type'] === 'multiple') {
@@ -55,7 +53,7 @@ final class Fields
         return mb_substr($value, 0, $field['type'] === 'textarea' ? 4000 : 300);
     }
 
-    /** @return array<int, string|array> Feld-ID → Wert */
+    /** @return array<int, string|array> */
     public static function values(array $fields, array $input): array
     {
         $values = [];
@@ -91,7 +89,7 @@ final class Fields
         };
     }
 
-    /** @return array<int,string> Feld-ID → Fehlermeldung */
+    /** @return array<int,string> */
     public static function errors(array $fields, array $values): array
     {
         $errors = [];
@@ -116,7 +114,6 @@ final class Fields
         };
     }
 
-    /** Angaben für Speicherung/Mail: Liste [Bezeichnung, Text], ohne Hinweisfelder und leere optionale Felder. */
     public static function answers(array $fields, array $values): array
     {
         $list = [];
@@ -134,7 +131,6 @@ final class Fields
 
     public static function html(array $field, string|array $value, ?string $errors): string
     {
-        // Feste Felder (Name, E-Mail) übergeben einen eigenen Feldnamen
         $id = isset($field['name']) ? 'field-' . $field['name'] : 'answer-' . (int) $field['id'];
         $name = $field['name'] ?? 'answers[' . (int) $field['id'] . ']';
         $required = (int) $field['required'] === 1;
@@ -190,7 +186,6 @@ final class Fields
         return '<div class="' . $class . '"><label for="' . $id . '">' . $label . $asterisk . '</label>' . $note . $control . $errorsHtml . '</div>';
     }
 
-    /** Werte als versteckte Felder weitergeben (Zustand zwischen den Schritten). */
     public static function hidden(array $fields, array $values): string
     {
         $html = '';

@@ -1,9 +1,6 @@
 <?php
 declare(strict_types=1);
 
-// Szenario Online-Zahlung: Stripe nachgebildet über Http::$transport, sevDesk über die eingebaute Simulation.
-// Wird von tests/run.php in einem eigenen Prozess gestartet (braucht pdo_sqlite). Ausgabe: eine Zeile je Fehler.
-
 $tmp = sys_get_temp_dir() . '/pb-pay-' . bin2hex(random_bytes(4));
 mkdir($tmp);
 $webhookSecret = 'whsec_' . str_repeat('t', 24);
@@ -28,7 +25,6 @@ function check(string $name, mixed $actual, mixed $expected): void
     }
 }
 
-// --- Stripe-Nachbildung
 $stripe = ['sessions' => [], 'refunds' => [], 'calls' => []];
 Http::$transport = function (string $method, string $url, array $headers, ?string $body) use (&$stripe): array {
     $path = substr((string) parse_url($url, PHP_URL_PATH), strlen('/v1'));
@@ -74,7 +70,6 @@ $webhook = function (string $id, string $type, array $object) use ($webhookSecre
     return $ok ? Payments::handleWebhook(json_decode($payload, true)) : 'Signatur ungültig';
 };
 
-// --- Veranstaltung: 25 € pro Person, 3 Plätze, kostenfreie Absage bis zum Vortag
 $user = Db::insert('users', ['username' => 'p@example.invalid', 'name' => 'Planerin', 'email' => 'p@example.invalid', 'created' => time()]);
 $start = time() + 7 * 86400;
 $id = Db::insert('event_types', ['slug' => 'seminar-bezahlt', 'title' => 'Seminar Bezahlt', 'intro' => '', 'location' => 'Saal',
@@ -88,7 +83,6 @@ $billing = Payments::billingFrom(['street' => 'Weg 1', 'postal_code' => '83607',
 check('Modul aktiv, Testmodus, Zahlung nötig', [Payments::active(), Payments::testMode(), Payments::requiredFor($event), Payments::invoicesActive()], [true, true, true, true]);
 check('kostenlose Veranstaltung braucht keine Zahlung', Payments::requiredFor(['price_cents' => 0] + $event), false);
 
-// 1. Anmeldung reserviert 2 Plätze, keine Mail vor der Zahlung
 $b1 = Event::register($eventType, 'Anna Muster', 'anna@example.invalid', 2, [], true);
 check('Reservierung: Status und Belegung', [$b1['status'], Event::taken($id)], ['pending_payment', 2]);
 check('vor der Zahlung keine Mail', count(glob("$tmp/mails/*.eml") ?: []), 0);
@@ -109,7 +103,6 @@ check('reservierte Plätze zählen: 2 weitere passen nicht', (function () use ($
     }
 })(), 'Es ist nur noch 1 Platz frei.');
 
-// 2. Webhook: bezahlt → bestätigt, Mails, Rechnung in sevDesk (Simulation)
 check('Webhook mit falscher Signatur abgelehnt', Stripe::verifySignature('{}', Stripe::signatureHeader('{}', 'whsec_falsch', time()), $webhookSecret), false);
 check('Webhook zu alt abgelehnt', Stripe::verifySignature('{}', Stripe::signatureHeader('{}', $webhookSecret, time() - 600), $webhookSecret), false);
 check('Webhook bezahlt verarbeitet', $webhook('evt_1', 'checkout.session.completed', $pay($p1['stripe_session'])), 'verarbeitet');
@@ -133,28 +126,24 @@ $with = fn (string ...$texts) => count(array_filter($mails(), fn ($m) => !array_
 check('Bestätigung mit Zahlungshinweis', $with('vielen Dank für Ihre Anmeldung', 'Bezahlt: 50 € per Online-Zahlung', 'Ihre Rechnung erhalten Sie in einer eigenen E-Mail'), 1);
 check('Rechnungs-Mail aus sevDesk (Simulation)', $with('Ihre Rechnung: Seminar Bezahlt', 'Der Betrag ist bereits bezahlt'), 1);
 
-// 3. Abbruch auf der Zahlseite gibt den Platz frei
 $b2 = Event::register($eventType, 'Bert Beispiel', 'bert@example.invalid', 1, [], true);
 Payments::start($b2, $eventType, $event, $billing);
 check('Abbruch: vorher 3 belegt', Event::taken($id), 3);
 $p2 = Payments::abort(Db::one('SELECT * FROM bookings WHERE id = ?', [(int) $b2['id']]));
 check('Abbruch: Sitzung beendet, Platz frei', [$p2['status'], Db::value('SELECT status FROM bookings WHERE id = ?', [(int) $b2['id']]), Event::taken($id)], ['expired', 'expired', 2]);
 
-// 4. Bezahlt nach dem Abbruch (zweiter Tab), Platz noch frei → doch bestätigt
 $sid2 = $p2['stripe_session'];
 $stripe['sessions'][$sid2]['status'] = 'open';
 check('spät bezahlt, Platz frei: bestätigt', [$webhook('evt_2', 'checkout.session.completed', $pay($sid2)), Db::value('SELECT status FROM bookings WHERE id = ?', [(int) $b2['id']])], ['verarbeitet', 'confirmed']);
 
-// 5. Abgleich im Hintergrund: abgelaufene Reservierung ohne Webhook wird freigegeben
 $b3 = Db::insert('bookings', ['event_type_id' => $id, 'start' => $start, 'end' => $start + 7200, 'name' => 'C', 'email' => 'c@example.invalid', 'uid' => 'u3@planbar',
     'token' => 't3', 'status' => 'pending_payment', 'calendar_status' => 'off', 'persons' => 1, 'created' => time()]);
-Db::execute("UPDATE bookings SET status = 'cancelled' WHERE id = ?", [(int) $b2['id']]); // Platz für den Test frei machen
+Db::execute("UPDATE bookings SET status = 'cancelled' WHERE id = ?", [(int) $b2['id']]);
 Payments::start(Db::one('SELECT * FROM bookings WHERE id = ?', [$b3]), $eventType, $event, $billing);
 Db::execute('UPDATE payments SET expires = ? WHERE booking_id = ?', [time() - 1000, $b3]);
 $count = Payments::work();
 check('Abgleich: Reservierung freigegeben', [Db::value('SELECT status FROM bookings WHERE id = ?', [$b3]), Payments::forBooking($b3)['status'], $count['reconciled']], ['expired', 'expired', 1]);
 
-// 6. Absage durch den Kunden innerhalb der Frist: volle Erstattung, Gutschrift mit negativer Rückbuchung
 Booking::cancel(Db::one('SELECT * FROM bookings WHERE id = ?', [(int) $b1['id']]), $eventType, false);
 $p1 = Payments::forBooking((int) $b1['id']);
 check('Erstattung bei Stripe über den vollen Betrag', [$stripe['refunds'][0]['amount'] ?? null, $stripe['refunds'][0]['intent'] ?? null, str_starts_with($stripe['refunds'][0]['key'] ?? '', 'planbar-refund-')],
@@ -166,7 +155,6 @@ check('Storno-Mail mit Erstattungshinweis', $with('wie gewünscht storniert', 'D
 check('Gutschrift-Mail aus sevDesk (Simulation)', $with('Ihre Gutschrift: Seminar Bezahlt'), 1);
 check('Platz nach Absage frei', Event::taken($id), 0);
 
-// 7. Absage durch die Planerin ohne Erstattung
 $b4 = Event::register($eventType, 'Dora Test', 'dora@example.invalid', 1, [], true);
 Payments::start($b4, $eventType, $event, $billing);
 $p4 = Payments::forBooking((int) $b4['id']);
@@ -174,7 +162,6 @@ $webhook('evt_4', 'checkout.session.completed', $pay($p4['stripe_session']));
 Booking::cancel(Db::one('SELECT * FROM bookings WHERE id = ?', [(int) $b4['id']]), $eventType, true, true, '', false);
 check('Absage ohne Erstattung: bleibt bezahlt, keine Erstattung', [Payments::forBooking((int) $b4['id'])['status'], count($stripe['refunds'])], ['paid', 1]);
 
-// 8. Danke-Seite fragt Stripe selbst (ohne Webhook)
 $b5 = Event::register($eventType, 'Emil Test', 'emil@example.invalid', 1, [], true);
 Payments::start($b5, $eventType, $event, Payments::billingFrom(['company' => 'Muster GmbH', 'vat_id' => 'DE123456789', 'street' => 'Allee 2', 'postal_code' => '80331', 'city' => 'München']));
 $sid5 = Payments::forBooking((int) $b5['id'])['stripe_session'];
@@ -185,11 +172,9 @@ $sim = SevdeskSimulation::state();
 check('Firmenkunde: Kontakt als Firma mit USt-IdNr.', [$sim['contacts'][$p5['sevdesk_contact']]['name'] ?? null, $sim['contacts'][$p5['sevdesk_contact']]['vatNumber'] ?? null], ['Muster GmbH', 'DE123456789']);
 check('Firmenkunde: USt-IdNr. im Fußtext', str_contains($sim['invoices'][$p5['sevdesk_invoice']]['data']['invoice']['footText'] ?? '', 'DE123456789'), true);
 
-// 9. Absage der ganzen Veranstaltung erstattet alle bezahlten Anmeldungen
 Event::cancelEvent($eventType);
 check('Absage Veranstaltung: Erstattung', [Payments::forBooking((int) $b5['id'])['status'], count($stripe['refunds'])], ['refunded', 2]);
 
-// 10. Fehler in sevDesk: neuer Versuch später, Kontakt wird neu angelegt, wenn er in sevDesk fehlt
 Db::execute("UPDATE events SET status = 'published' WHERE event_type_id = ?", [$id]);
 $b6 = Event::register(Booking::eventType($id), 'Fritz Fehler', 'fritz@example.invalid', 1, [], true);
 Payments::start($b6, $eventType, $event, $billing);
@@ -202,7 +187,6 @@ check('Fehler: Kontakt fehlt in sevDesk → Fehler vermerkt, Zuordnung gelöscht
 Payments::retry((int) $p6['id']);
 check('Fehler: erneuter Versuch klappt', [Payments::forBooking((int) $b6['id'])['invoice_step'], Payments::forBooking((int) $b6['id'])['job_error']], ['done', '']);
 
-// 11. Nutzerverwaltung: Schlüssel nie im Klartext, Server-Werte gesperrt, Simulation sichtbar
 require __DIR__ . '/../src/admin_payments.php';
 $admin = admin_payments_html();
 check('Einstellungsseite: Schlüssel nur maskiert, gesperrt, Testmodus', [

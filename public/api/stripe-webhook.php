@@ -1,12 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/*
- * Webhook von Stripe: POST /api/stripe-webhook.php
- * Im Stripe-Dashboard (Entwickler → Webhooks) mit den Ereignissen checkout.session.completed, checkout.session.expired,
- * checkout.session.async_payment_succeeded, checkout.session.async_payment_failed und charge.refunded anlegen,
- * das Geheimnis (whsec_…) in der Nutzerverwaltung unter Einstellungen → Zahlung und Rechnung eintragen.
- */
 require __DIR__ . '/../../src/bootstrap.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -34,7 +28,7 @@ try {
     $result = Payments::handleWebhook($event);
 } catch (Throwable $e) {
     log_error('Stripe-Webhook ' . ($event['type'] ?? '?') . ': ' . $e->getMessage());
-    http_response_code(500); // Stripe wiederholt das Ereignis
+    http_response_code(500);
     exit('{"error":"Verarbeitung fehlgeschlagen"}');
 }
 echo json_encode(['ok' => true, 'result' => $result]);

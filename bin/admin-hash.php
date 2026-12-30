@@ -1,13 +1,9 @@
 <?php
 declare(strict_types=1);
 
-// Erzeugt einen Passwort-Hash für config.php → admin → password_hash (Docker: PB_ADMIN_PASSWORD_HASH in der .env).
-// Aufruf: php bin/admin-hash.php   (fragt das Passwort ab)
-
 if (PHP_SAPI !== 'cli') {
     exit;
 }
-// Einfacher: deploy/hetzner-deploy.sh admin-passwort (setzt den Hash in der .env und startet neu).
 function read_hidden(string $question): string
 {
     fwrite(STDOUT, $question);

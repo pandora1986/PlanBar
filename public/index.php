@@ -1,13 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/*
- * Öffentliche Terminbuchung: /<slug>  (oder index.php?a=<slug>)
- * Ablauf: [Fragen] → Termin → Ihre Daten → Prüfen → Bestätigung.
- * Der Zustand wird als versteckte Formularfelder weitergegeben (keine Cookies nötig,
- * funktioniert dadurch auch eingebettet in Nextcloud „Externe Seiten“ oder fremde Webseiten).
- */
-
 require __DIR__ . '/../src/bootstrap.php';
 security_header(false);
 
@@ -40,7 +33,6 @@ if (!$eventType || (int) $eventType['active'] !== 1) {
     exit;
 }
 
-// Kalenderdatei zum Herunterladen
 if (isset($_GET['ics'])) {
     $b = Db::one('SELECT * FROM bookings WHERE token = ? AND event_type_id = ?', [(string) $_GET['ics'], (int) $eventType['id']]);
     if (!$b) {
@@ -53,14 +45,12 @@ if (isset($_GET['ics'])) {
     exit;
 }
 
-// Veranstaltungen haben einen eigenen Ablauf (Infos, Personenzahl, kein Kalender)
 if (($eventType['kind'] ?? 'appointment') === 'event') {
     require __DIR__ . '/../src/event_page.php';
     event_page($eventType);
     exit;
 }
 
-// Bestätigungsseite nach erfolgreicher Buchung
 if (isset($_GET['done'])) {
     $b = Db::one('SELECT * FROM bookings WHERE token = ? AND event_type_id = ?', [(string) $_GET['done'], (int) $eventType['id']]);
     if (!$b) {
@@ -104,7 +94,6 @@ $target = $post ? (string) ($_POST['target'] ?? '') : '';
 if (!isset($steps[$target]) && $target !== 'book') {
     $target = array_key_first($steps);
 }
-// Tag oder Monat im Kalender gewählt (ohne JavaScript): Terminschritt erneut anzeigen
 if ($post && isset($steps['appointment']) && !isset($_POST['slot']) && (isset($_POST['day']) || isset($_POST['month']))) {
     $target = 'appointment';
 }
@@ -132,7 +121,6 @@ $check = function (string $step) use ($questions, $dataFields, $values, $slot, $
     }
 };
 
-// Alle Schritte vor dem Ziel müssen gültig sein, sonst dorthin zurück
 $errors = [];
 $note = '';
 foreach ([...array_keys($steps), 'book'] as $st) {
@@ -176,7 +164,6 @@ if ($target === 'book') {
     }
 }
 
-/** Versteckte Felder für alle Schritte außer dem angezeigten. */
 $state = function (string $shown) use ($questions, $dataFields, $values, $slot, $name, $email, $privacy, $start): string {
     $h = '<input type="hidden" name="t" value="' . $start . '">';
     if ($shown !== 'questions') {
@@ -261,7 +248,6 @@ switch ($target) {
 
     case 'data':
         $html .= '<h1>Ihre Daten</h1>' . $formStart . $state('data')
-            // Enter-Taste soll „Weiter“ auslösen (erster Submit-Knopf im Formular)
             . '<button type="submit" name="target" value="review" class="default-btn" tabindex="-1" aria-hidden="true">Weiter</button>'
             . '<p class="chosen">Ihr Termin: <strong>' . e(slot_text($slot, $slot + (int) $eventType['duration'] * 60)) . '</strong>'
             . ' <button type="submit" name="target" value="appointment" class="link" formnovalidate>ändern</button></p>';
@@ -270,7 +256,6 @@ switch ($target) {
         foreach ($dataFields as $f) {
             $html .= Fields::html($f, $values[(int) $f['id']] ?? '', $errors[(int) $f['id']] ?? null);
         }
-        // Spam-Falle: für Menschen unsichtbar
         $html .= '<div class="hp" aria-hidden="true"><label>Webseite <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>';
         if ($privacyUrl !== '') {
             $html .= '<div class="field' . (isset($errors['privacy']) ? ' has-error' : '') . '"><label class="choice-option single"><input type="checkbox" name="privacy" value="yes" required'

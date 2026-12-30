@@ -1,11 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/*
- * Terminplaner: Veranstaltungen anlegen, bearbeiten, duplizieren, absagen und löschen (?s=event).
- * Eingebunden aus public/planer/index.php; nutzt dessen Hilfen (ME, own_event_type, read_fields, template_select …).
- */
-
 const EVENT_DEFAULTS = [
     'id' => 0, 'title' => '', 'slug' => '', 'intro' => '', 'confirmation' => '', 'notification' => '', 'cancel_hours' => 0,
     'template_id' => null, 'status' => 'draft', 'category' => 'Seminar', 'subtitle' => '', 'summary' => '', 'audience' => '',
@@ -16,7 +11,6 @@ const EVENT_DEFAULTS = [
 const CANCEL_OPTIONS = [-1 => 'nicht möglich', Booking::CANCEL_DAY_BEFORE => 'bis zum Vortag (23:59 Uhr)', 0 => 'bis Beginn', 2 => 'bis 2 Std. vorher', 12 => 'bis 12 Std. vorher', 24 => 'bis 24 Std. vorher',
     48 => 'bis 48 Std. vorher', 72 => 'bis 3 Tage vorher', 168 => 'bis 1 Woche vorher'];
 
-/** Aktion + Veranstaltung als Formularwerte. */
 function event_form_values(array $eventType, array $event): array
 {
     $day = local((int) $event['start']);
@@ -31,7 +25,6 @@ function event_form_values(array $eventType, array $event): array
     ] + $event;
 }
 
-/** Neue Veranstaltung: Ort aus der letzten eigenen Veranstaltung übernehmen. */
 function event_new(): array
 {
     $values = EVENT_DEFAULTS;
@@ -44,17 +37,13 @@ function event_new(): array
     return $values;
 }
 
-/** Zeitpunkt aus Datum (Y-m-d) und Uhrzeit (H:i) in der eingestellten Zeitzone, sonst null. */
 function point_in_time(string $date, string $time): ?int
 {
     $d = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $date . ' ' . $time, tz());
     return $d && $d->format('Y-m-d H:i') === $date . ' ' . $time ? $d->getTimestamp() : null;
 }
 
-/**
- * POST ?s=event. Leitet bei Erfolg weiter; bei Eingabefehlern Rückgabe [Werte, Felder, Fehler] für das Formular.
- * @return array{0:array,1:array,2:list<string>}
- */
+/** @return array{0:array,1:array,2:list<string>} */
 function planner_event_save(): array
 {
     $id = (int) ($_POST['id'] ?? 0);
@@ -222,7 +211,7 @@ function planner_event_save(): array
     redirect('?s=event&id=' . $id);
 }
 
-/** @param array{0:array,1:array,2:list<string>}|null $form Werte nach einem Eingabefehler */
+/** @param array{0:array,1:array,2:list<string>}|null $form */
 function planner_event_page(?array $form = null): void
 {
     $id = (int) ($_GET['id'] ?? $_POST['id'] ?? 0);

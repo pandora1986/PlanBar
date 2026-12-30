@@ -1,10 +1,6 @@
 <?php
 declare(strict_types=1);
 
-// config.php im Docker-Image: liest alle Einstellungen aus Umgebungsvariablen.
-// Die Variablen kommen per env_file aus .env (Vorlage: deploy/env.example).
-// Webhosting und Staging verwenden weiterhin eine normale config.php (Vorlage: config.example.php).
-
 $env = static function (string $name, string $default = ''): string {
     $value = getenv($name);
     return $value === false ? $default : trim($value);
@@ -14,7 +10,6 @@ $isTrue = static fn (string $value): bool => !in_array(strtolower($value), ['0',
 $trustedHosts = array_values(array_filter(preg_split('/[\s,]+/', $env('PB_TRUSTED_HOSTS')) ?: []));
 
 return [
-    // Ohne Angabe gilt die Vorgabe aus src/bootstrap.php
     ...($trustedHosts ? ['trusted_hosts' => $trustedHosts] : []),
     'base_url' => rtrim($env('PB_BASE_URL'), '/'),
     'timezone' => $env('PB_TIMEZONE', 'Europe/Berlin'),
@@ -38,16 +33,12 @@ return [
         'smtp_user' => $env('PB_SMTP_USER'),
         'smtp_password' => $env('PB_SMTP_PASSWORD'),
     ],
-    // Mehrere Adressen durch Komma oder Leerzeichen trennen
     'embed_allowed' => array_values(array_filter(preg_split('/[\s,]+/', $env('PB_EMBED_ALLOWED')) ?: [])),
-    // Online-Zahlung und Rechnung. Normalerweise leer: Die Schlüssel werden in der Nutzerverwaltung hinterlegt.
-    // Hier gesetzt haben sie Vorrang und sind in der Oberfläche gesperrt.
     'payments' => [
         'stripe_key' => $env('PB_STRIPE_SECRET_KEY'),
         'stripe_webhook_secret' => $env('PB_STRIPE_WEBHOOK_SECRET'),
         'sevdesk_token' => $env('PB_SEVDESK_TOKEN'),
     ],
-    // Vorgaben für die Einstellungen der Nutzerverwaltung. Was dort gespeichert wird, hat Vorrang.
     'presets' => [
         'company' => $env('PB_COMPANY'),
         'logo_url' => $env('PB_LOGO_URL'),

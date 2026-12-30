@@ -5,7 +5,6 @@ final class SlotTaken extends RuntimeException
 {
 }
 
-/** Freie Termine, Buchen, Stornieren, Kalender-Abgleich und Mails. */
 final class Booking
 {
     public static function eventType(int $id): ?array
@@ -18,13 +17,11 @@ final class Booking
         return Db::all('SELECT * FROM time_windows WHERE event_type_id = ? ORDER BY date_from, time_from, id', [$eventTypeId]);
     }
 
-    /** UID-Präfix der Kalendereinträge einer Aktion. */
     public static function uidPrefix(array $eventType): string
     {
         return 'pb-' . (int) $eventType['id'] . '-';
     }
 
-    /** Stammt der Kalendereintrag von dieser Aktion? Einträge aus PlanBar 1 tragen noch das Präfix „tb-“. */
     public static function isOwnUid(string $uid, array $eventType): bool
     {
         return str_starts_with($uid, self::uidPrefix($eventType)) || str_starts_with($uid, 'tb-' . (int) $eventType['id'] . '-');
@@ -32,10 +29,7 @@ final class Booking
 
     public const CALENDAR_MODES = ['profile', 'none', 'own'];
 
-    /**
-     * Kalender einer Aktion: aus dem Profil des Mitarbeiters (Standard), keiner, oder ein eigener nur für diese Aktion.
-     * @return array{0:string,1:string} [Zielkalender, weitere Kalender (eine Adresse pro Zeile)]
-     */
+    /** @return array{0:string,1:string} */
     public static function calendarSource(array $eventType): array
     {
         $mode = (string) ($eventType['calendar_mode'] ?? 'profile');
@@ -49,13 +43,12 @@ final class Booking
         return $user ? [trim((string) $user['calendar_url']), (string) $user['conflict_urls']] : ['', ''];
     }
 
-    /** Kalender, in den gebuchte Termine eingetragen werden ('' = keiner). */
     public static function targetCalendar(array $eventType): string
     {
         return self::calendarSource($eventType)[0];
     }
 
-    /** @return list<string> Zielkalender zuerst, dann weitere Konfliktkalender */
+    /** @return list<string> */
     public static function calendar(array $eventType): array
     {
         [$target, $others] = self::calendarSource($eventType);
@@ -70,10 +63,8 @@ final class Booking
     }
 
     /**
-     * Freie Termine einer Aktion. Wirft RuntimeException, wenn ein Kalender nicht erreichbar ist
-     * (dann lieber nichts anbieten als doppelt vergeben).
-     * @param array{0:int,1:int}|null $nur  Kalender nur in diesem Zeitraum abfragen (beim Buchen)
-     * @return array<int, array{beginn:int,ende:int,frei:int}>
+     * @param array{0:int,1:int}|null $only
+     * @return array<int, array{start:int,end:int,free:int}>
      */
     public static function freeSlots(array $eventType, ?array $only = null): array
     {
@@ -95,7 +86,6 @@ final class Booking
                 if ($t['transparent'] || $t['cancelled']) {
                     continue;
                 }
-                // Bei mehreren Plätzen je Termin zählt die eigene Datenbank, nicht der Kalendereintrag
                 if ($seats > 1 && self::isOwnUid($t['uid'], $eventType)) {
                     continue;
                 }
@@ -106,7 +96,6 @@ final class Booking
             'SELECT start, end FROM bookings WHERE event_type_id = ? AND status = ? AND end > ? AND start < ?',
             [(int) $eventType['id'], 'confirmed', $from, $until]
         ));
-        // Buchungen anderer Aktionen derselben Person belegen die Zeit vollständig
         if (config()['block_other_event_types'] && (int) ($eventType['user_id'] ?? 0) > 0) {
             foreach (Db::all(
                 'SELECT b.start, b.end FROM bookings b JOIN event_types a ON a.id = b.event_type_id
@@ -115,21 +104,16 @@ final class Booking
             ) as $b) {
                 $busy[] = [(int) $b['start'], (int) $b['end']];
             }
-            // Veröffentlichte Veranstaltungen derselben Person belegen die Zeit auch ohne Anmeldungen
             array_push($busy, ...Event::busyTimes((int) $eventType['user_id'], $from, $until));
         }
         return Slots::calculate($eventType, $window, $busy, $booked, $now, tz());
     }
 
-    /**
-     * Bucht einen Termin. Die Verfügbarkeit wird unter Datenbanksperre erneut geprüft.
-     * @param list<array{0:string,1:string}> $angaben
-     */
+    /** @param list<array{0:string,1:string}> $answers */
     public static function book(array $eventType, int $start, string $name, string $email, array $answers): array
     {
         $pdo = Db::pdo();
         $end = $start + (int) $eventType['duration'] * 60;
-        // inTransaction() erkennt ein per exec() gestartetes BEGIN nicht (PHP 8.3), daher eigener Merker
         $pdo->exec('BEGIN IMMEDIATE');
         $open = true;
         try {
@@ -164,7 +148,6 @@ final class Booking
         return Db::one('SELECT * FROM bookings WHERE id = ?', [$id]);
     }
 
-    /** Termin in den CalDAV-Kalender schreiben; Ergebnis steht in calendar_status. */
     public static function toCalendar(array $booking, array $eventType): bool
     {
         $url = self::targetCalendar($eventType);
@@ -172,7 +155,6 @@ final class Booking
             Db::update('bookings', (int) $booking['id'], ['calendar_status' => 'off', 'calendar_url' => '']);
             return true;
         }
-        // Merken, wo der Termin steht: eine Absage entfernt ihn dort, auch wenn der Kalender im Profil inzwischen ein anderer ist
         Db::update('bookings', (int) $booking['id'], ['calendar_url' => $url]);
         try {
             CalDav::forEventType($eventType, $url)->create($booking['uid'], Ical::calendar([
@@ -192,10 +174,8 @@ final class Booking
         }
     }
 
-    /** cancel_hours = CANCEL_DAY_BEFORE: Online-Absage bis zum Ende des Vortags (23:59 Uhr Ortszeit). */
     public const CANCEL_DAY_BEFORE = -2;
 
-    /** Zeitpunkt, bis zu dem online abgesagt werden kann (exklusiv), null = gar nicht. */
     public static function cancelDeadline(array $booking, array $eventType): ?int
     {
         $hours = (int) $eventType['cancel_hours'];
@@ -211,10 +191,6 @@ final class Booking
         return $booking['status'] === 'confirmed' && $deadline !== null && $deadline > ($now ?? time());
     }
 
-    /**
-     * @param string $mailKind leer = 'cancel' bzw. 'cancel_admin'; 'event_cancelled' = ganze Veranstaltung abgesagt
-     * @param bool $refund bei bezahlter Anmeldung (Online-Zahlung) den vollen Betrag erstatten
-     */
     public static function cancel(array $booking, array $eventType, bool $byAdmin, bool $notifyCustomer = true, string $mailKind = '', bool $refund = true): void
     {
         Db::update('bookings', (int) $booking['id'], ['status' => 'cancelled', 'cancelled' => time()]);
@@ -254,7 +230,6 @@ final class Booking
         return implode("\n", $rows);
     }
 
-    /** iCalendar-Datei für die buchende Person (ohne interne Angaben). */
     public static function icsForCustomer(array $booking, array $eventType, bool $cancelled = false): string
     {
         return Ical::calendar([
@@ -286,7 +261,6 @@ final class Booking
     }
 
     /**
-     * Mails zu Veranstaltungen (Anmeldung, Storno, Absage der ganzen Veranstaltung).
      * @param list<string> $notification
      * @return list<array{0:string,1:string,2:string,3:array,4:?string}>
      */
@@ -344,11 +318,7 @@ final class Booking
         return $mails;
     }
 
-    /**
-     * Empfänger der internen Benachrichtigung (ohne .ics): immer der Mitarbeiter, dem die Aktion gehört
-     * (E-Mail seines Kontos), dazu die Adressen aus dem Feld „Benachrichtigung“. Jede Adresse nur einmal.
-     * @return list<string>
-     */
+    /** @return list<string> */
     public static function notificationRecipients(array $eventType, string $userEmail): array
     {
         $to = [];

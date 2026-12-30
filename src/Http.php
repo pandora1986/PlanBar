@@ -1,7 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/** Kleine HTTP-Schicht für Stripe und sevDesk. In Tests ersetzt Http::$transport den echten Aufruf. */
 final class Http
 {
     /** @var (callable(string, string, array<string,string>, ?string): array{0:int,1:string})|null */
@@ -9,7 +8,7 @@ final class Http
 
     /**
      * @param array<string,string> $headers
-     * @return array{0:int,1:string} [HTTP-Status, Antwort]
+     * @return array{0:int,1:string}
      */
     public static function request(string $method, string $url, array $headers = [], ?string $body = null, int $timeout = 30): array
     {

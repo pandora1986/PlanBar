@@ -22,14 +22,12 @@ function local(int $ts): DateTimeImmutable
     return (new DateTimeImmutable('@' . $ts))->setTimezone(tz());
 }
 
-/** „Samstag, 17. Januar 2026“ */
 function date_long(int $ts): string
 {
     $d = local($ts);
     return PB_WEEKDAYS[(int) $d->format('N')] . ', ' . $d->format('j') . '. ' . PB_MONTHS[(int) $d->format('n')] . ' ' . $d->format('Y');
 }
 
-/** „Sa, 17.01.“ */
 function date_short(int $ts): string
 {
     $d = local($ts);
@@ -41,23 +39,17 @@ function timeOfDay(int $ts): string
     return local($ts)->format('H:i');
 }
 
-/** „Samstag, 17. Januar 2026, 08:00–08:45 Uhr“ */
 function slot_text(int $start, int $end): string
 {
     return date_long($start) . ', ' . timeOfDay($start) . '–' . timeOfDay($end) . ' Uhr';
 }
 
-/** Datum Y-m-d → „17.01.2026“ */
 function date_de(string $ymd): string
 {
     $d = DateTimeImmutable::createFromFormat('!Y-m-d', $ymd);
     return $d ? $d->format('d.m.Y') : $ymd;
 }
 
-/**
- * Einstellung aus der Nutzerverwaltung. Reihenfolge: gespeicherter Wert → Vorgabe aus config.php bzw.
- * Umgebungsvariable (config()['presets'], im Docker-Image PB_COMPANY, PB_COLOR …) → $default.
- */
 function setting(string $key, string $default = ''): string
 {
     $all = load_settings();
@@ -94,14 +86,12 @@ function is_https(): bool
         || (($_SERVER['SERVER_PORT'] ?? '') === '443');
 }
 
-/** Passt der Host-Header (mit oder ohne Port) zu einem vertrauten Host? */
 function is_trusted_host(string $host, array $trusted): bool
 {
     $name = strtolower((string) preg_replace('~:\d{1,5}$~D', '', $host));
     return $name !== '' && in_array($name, array_map(static fn ($t) => strtolower(trim((string) $t)), $trusted), true);
 }
 
-/** Einträge in trusted_hosts, die kein reiner Hostname bzw. keine IP sind und deshalb nie passen. */
 function invalid_trusted_hosts(array $trusted): array
 {
     return array_values(array_filter(
@@ -110,7 +100,6 @@ function invalid_trusted_hosts(array $trusted): array
     ));
 }
 
-/** Absolute Adresse des Webroots ohne „/“ am Ende. */
 function base_url(): string
 {
     $fixed = rtrim((string) config()['base_url'], '/');
@@ -131,7 +120,6 @@ function event_type_url(array $eventType): string
     return base_url() . '/' . rawurlencode($eventType['slug']);
 }
 
-/** Freitext → HTML: Absätze, Zeilenumbrüche, Links, **fett**. */
 function paragraph(string $text): string
 {
     $text = trim(str_replace("\r\n", "\n", $text));
@@ -154,7 +142,6 @@ function client_ip(): string
     return (string) ($_SERVER['REMOTE_ADDR'] ?? 'cli');
 }
 
-/** Einfache Drosselung: true, wenn die Aktion noch erlaubt ist. Mit $zaehlen=false nur prüfen. */
 function throttle(string $kind, int $max, int $seconds, bool $increment = true): bool
 {
     $now = time();
@@ -181,11 +168,8 @@ function random(int $bytes = 16): string
 }
 
 /**
- * Prüft Adressen für das Einbetten (CSP frame-ancestors). Erlaubt sind nur Herkünfte „https://host[:port]“
- * (auch http, auch „*.example.de“); ein Pfad wie /apps/external/1 wird abgeschnitten. Alles andere landet
- * in der Liste der ungültigen Einträge, damit nichts Fremdes in den Header gerät.
- * @param string|list<string> $eingabe  durch Komma, Leerzeichen oder Zeilenumbruch getrennt
- * @return array{0: list<string>, 1: list<string>}  [gültige Herkünfte, ungültige Einträge]
+ * @param string|list<string> $input
+ * @return array{0: list<string>, 1: list<string>}
  */
 function parse_embed_origins(string|array $input): array
 {
@@ -206,25 +190,17 @@ function parse_embed_origins(string|array $input): array
     return [array_values($valid), $invalid];
 }
 
-/**
- * Adressen, unter denen Terminplaner und Nutzerverwaltung eingebettet werden dürfen:
- * Einstellung der Nutzerverwaltung plus optional config.php bzw. PB_EMBED_ALLOWED.
- * @return list<string>
- */
+/** @return list<string> */
 function embed_allowed(): array
 {
     try {
         $saved = load_settings()['embed_allowed'] ?? '';
     } catch (Throwable) {
-        $saved = ''; // ohne Datenbank nur die Konfiguration
+        $saved = '';
     }
     return parse_embed_origins([...(array) config()['embed_allowed'], ...parse_embed_origins($saved)[0]])[0];
 }
 
-/**
- * Sicherheits-Header. Öffentliche Seiten dürfen überall eingebettet werden (Webseite des Kunden,
- * Nextcloud „Externe Seiten“), Terminplaner und Nutzerverwaltung nur unter den Adressen aus embed_allowed().
- */
 function security_header(bool $admin): void
 {
     if ($admin) {
@@ -235,7 +211,6 @@ function security_header(bool $admin): void
         $ancestors = '*';
     }
     header("Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; "
-        // Anmeldung mit Online-Zahlung: Nach dem Absenden leitet PlanBar zur Zahlseite von Stripe weiter (form-action gilt auch für die Weiterleitung)
         . "script-src 'self'; form-action 'self'" . ($admin ? '' : ' https://checkout.stripe.com') . "; base-uri 'none'; frame-ancestors $ancestors");
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: same-origin');

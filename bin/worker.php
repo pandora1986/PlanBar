@@ -1,13 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/*
- * Hintergrundlauf für die Online-Zahlung: abgelaufene bzw. offene Zahlungen mit Stripe abgleichen (gibt reservierte Plätze frei,
- * falls ein Webhook fehlt) und Rechnungen bzw. Gutschriften in sevDesk anlegen oder nach Fehlern erneut versuchen.
- * Docker: Dienst „worker“ in deploy/docker-compose.yml (jede Minute). Webhosting: Cronjob jede Minute
- *   * * * * * php /pfad/bin/worker.php >> /pfad/var/worker.log 2>&1
- * Ohne aktive Online-Zahlung tut er nichts.
- */
 if (PHP_SAPI !== 'cli') {
     exit;
 }
@@ -15,7 +8,7 @@ require __DIR__ . '/../src/bootstrap.php';
 
 $lock = fopen(config()['data_dir'] . '/worker.lock', 'c');
 if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
-    exit(0); // läuft schon
+    exit(0);
 }
 try {
     $count = Payments::work();

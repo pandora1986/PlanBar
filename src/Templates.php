@@ -1,14 +1,8 @@
 <?php
 declare(strict_types=1);
 
-/**
- * Design-Vorlagen für die öffentlichen Buchungsseiten.
- * Der Administrator legt Vorlagen an (Farben, Schrift, Kopfbereich, Logo …),
- * Mitarbeiter wählen je Aktion eine Vorlage aus. Ohne Vorlage gelten die globalen Einstellungen.
- */
 final class Templates
 {
-    /** Schlüssel => [Bezeichnung, Schrift für Text, Schrift für Überschriften, Stärke der Überschriften] */
     public const FONTS = [
         'system' => ['Systemschrift (wie bisher)', '', '', 0],
         'montserrat' => ['Montserrat + Open Sans (modern)', "'Open Sans', Arial, sans-serif", "'Montserrat', Arial, sans-serif", 500],
@@ -21,7 +15,6 @@ final class Templates
         'bar' => 'Farbiger Balken über die ganze Breite',
     ];
 
-    /** Felder mit Standardwerten (entsprechen dem bisherigen Aussehen) */
     public const DEFAULTS = [
         'name' => '',
         'description' => '',
@@ -54,7 +47,6 @@ final class Templates
 
     private static ?array $active = null;
 
-    /** Vorlage für die aktuelle Seite festlegen (null = globale Einstellungen). */
     public static function apply(?array $template): void
     {
         self::$active = $template;
@@ -65,7 +57,6 @@ final class Templates
         return self::$active;
     }
 
-    /** Vorlage einer Aktion verwenden, falls eine gewählt ist und noch existiert. */
     public static function forEventType(array $eventType): void
     {
         $id = (int) ($eventType['template_id'] ?? 0);
@@ -78,7 +69,7 @@ final class Templates
         return $row ? self::fromRow($row) : null;
     }
 
-    /** @return list<array> alle Vorlagen, nach Name sortiert, jeweils mit id */
+    /** @return list<array> */
     public static function all(): array
     {
         return array_map([self::class, 'fromRow'], Db::all('SELECT * FROM templates ORDER BY name COLLATE NOCASE'));
@@ -93,17 +84,13 @@ final class Templates
         return $v;
     }
 
-    /** Für die Datenbank: [name, daten-JSON] */
     public static function toRow(array $v): array
     {
         $data = array_diff_key($v, ['id' => 1, 'name' => 1]);
         return ['name' => $v['name'], 'data' => json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)];
     }
 
-    /**
-     * Eingaben prüfen und auf gültige Werte bringen.
-     * @return array{0:array,1:list<string>} [Werte, Fehlermeldungen]
-     */
+    /** @return array{0:array,1:list<string>} */
     public static function normalize(array $input): array
     {
         $v = self::DEFAULTS;
@@ -125,7 +112,6 @@ final class Templates
             $errors[] = 'Logo-Adresse: bitte eine vollständige Adresse mit https:// angeben.';
             $v['logo_url'] = '';
         }
-        // Eigenes CSS darf den <style>-Block nicht verlassen
         $v['css'] = str_replace('<', '', trim(str_replace("\r\n", "\n", (string) ($input['css'] ?? ''))));
         if ($v['name'] === '') {
             $errors[] = 'Bitte einen Namen für die Vorlage angeben.';
@@ -133,7 +119,6 @@ final class Templates
         return [$v, $errors];
     }
 
-    /** CSS für eine Vorlage (Inhalt eines <style>-Blocks). */
     public static function css(array $v): string
     {
         [, $font, $fontHeader, $headingWeight] = self::FONTS[$v['font']] ?? self::FONTS['system'];
@@ -146,7 +131,6 @@ final class Templates
             }
         }
         if ($v['font'] === 'hanken') {
-            // Variable Schrift: eine Datei für alle Stärken
             $css .= "@font-face{font-family:'Hanken Grotesk';font-weight:100 900;font-display:swap;src:url(" . asset('fonts/HankenGrotesk.woff2') . ") format('woff2')}";
         }
         $css .= ':root{--accent:' . $v['accent'] . ';--accent2:' . $v['accent2'] . ';--text:' . $v['text'] . ';--heading:' . $v['heading']
@@ -163,7 +147,6 @@ final class Templates
             . '.btn.primary:hover{background:var(--accent2);border-color:var(--accent2);filter:none}'
             . '.btn:hover{border-color:var(--accent2);color:var(--accent2)}';
         if ($v['header_style'] === 'bar') {
-            // Balken über die volle Fensterbreite, obwohl der Kopf im schmalen Rahmen sitzt
             $css .= '.wrap{padding-top:0}.header{background:var(--header-bg);color:var(--header-text);padding:14px 0;margin-bottom:24px;'
                 . 'box-shadow:0 0 0 100vmax var(--header-bg);clip-path:inset(0 -100vmax)}.header .company{color:var(--header-text)}';
         }
@@ -180,7 +163,6 @@ final class Templates
         return $css;
     }
 
-    /** Anzahl der Aktionen je Vorlage: [template_id => Anzahl] */
     public static function usage(): array
     {
         $r = [];
@@ -190,7 +172,6 @@ final class Templates
         return $r;
     }
 
-    /** Mitgelieferte Beispiel-Vorlagen, werden bei der Einrichtung einmalig angelegt (nur wenn noch keine Vorlage existiert). */
     public static function bundled(): array
     {
         return [

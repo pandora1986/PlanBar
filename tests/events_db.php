@@ -1,9 +1,6 @@
 <?php
 declare(strict_types=1);
 
-// Datenbank-Szenario für Veranstaltungen in einem Temp-Ordner. Wird von tests/run.php in einem eigenen Prozess gestartet
-// (braucht pdo_sqlite). Ausgabe: eine Zeile je fehlgeschlagener Prüfung, Exit-Code 0 = alles bestanden.
-
 $tmp = sys_get_temp_dir() . '/pb-ev-' . bin2hex(random_bytes(4));
 mkdir($tmp);
 file_put_contents("$tmp/config.php", '<?php return ' . var_export(['secret_key' => 'x', 'data_dir' => $tmp, 'base_url' => 'https://termine.example.invalid'], true) . ';');
@@ -49,7 +46,6 @@ check('mehr als max_persons abgelehnt', $register(4, 'b@example.invalid'), 'Bitt
 check('2 weitere passen genau', $register(2, 'b@example.invalid'), 'ok');
 check('danach ausgebucht', $register(1, 'c@example.invalid'), 'Die Veranstaltung ist leider ausgebucht.');
 
-// Gästeliste (Terminplaner, druckfertig): nur bestätigte Anmeldungen der eigenen Veranstaltung
 require __DIR__ . '/../src/guest_list.php';
 $render = function (int $eventTypeId, int $userId): string {
     ob_start();
@@ -83,7 +79,6 @@ check('Entwurf ist nicht öffentlich', count(Event::publicList(time())), 0);
 check('Entwurf nimmt keine Anmeldungen an', $register(1, 'd@example.invalid'), 'Die Anmeldung zu dieser Veranstaltung ist geschlossen.');
 Db::execute("UPDATE events SET status = 'published' WHERE event_type_id = ?", [$id]);
 
-// Veröffentlichte Veranstaltungen sperren die Terminaktionen derselben Person, auch ohne Anmeldungen
 $tag = (new DateTimeImmutable('2099-01-05', tz()));
 $event2 = Db::insert('event_types', ['slug' => 'abend', 'title' => 'Abend', 'duration' => 120, 'interval' => 120, 'seats' => 10, 'active' => 1, 'kind' => 'event', 'user_id' => $user, 'created' => 0]);
 Db::insert('events', ['event_type_id' => $event2, 'status' => 'published', 'start' => $tag->setTime(10, 0)->getTimestamp(), 'end' => $tag->setTime(12, 0)->getTimestamp(), 'capacity' => 10]);

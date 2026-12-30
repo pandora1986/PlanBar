@@ -1,12 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/*
- * Öffentliche Liste der Veranstaltungen als JSON, z. B. für den Abgleich mit einer Webseite.
- * Enthält veröffentlichte und abgesagte Veranstaltungen, die noch nicht vorbei sind, ohne personenbezogene Daten.
- *   GET /api/events.php    Aufbau siehe README, Abschnitt „Öffentliche Liste der Veranstaltungen“
- */
-
 require __DIR__ . '/../../src/bootstrap.php';
 
 header('Content-Type: application/json; charset=utf-8');

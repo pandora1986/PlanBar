@@ -1,12 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/*
- * Nutzerverwaltung: Mitarbeiterkonten, Design-Vorlagen der Buchungsseiten und globale Einstellungen (Firmenname, Logo, Texte, Mailversand).
- * Keine Terminplaner-Funktionen – die liegen unter /planer/.
- * Anmeldung mit Benutzer/Passwort-Hash aus config.php → admin.
- */
-
 const PB_AREA = 'admin';
 require __DIR__ . '/../../src/bootstrap.php';
 security_header(true);
@@ -18,7 +12,6 @@ if ($post) {
     check_csrf();
 }
 
-// ---------------------------------------------------------------- Anmeldung
 if (!Auth::loggedIn()) {
     $cfg = config()['admin'];
     if ((string) $cfg['password_hash'] === '') {
@@ -52,7 +45,6 @@ function planner_url(): string
     return base_url() . '/planer/';
 }
 
-// ---------------------------------------------------------------- Mitarbeiter: speichern, Passwort, löschen
 if ($s === 'users' && $post) {
     $id = (int) ($_POST['id'] ?? 0);
     $member = $id ? User::find($id) : null;
@@ -61,7 +53,6 @@ if ($s === 'users' && $post) {
         redirect('?s=users');
     }
 
-    // Aktionen ohne Mitarbeiter zuordnen
     if (isset($_POST['assign'])) {
         $target = User::find((int) ($_POST['target'] ?? 0));
         if ($target) {
@@ -102,14 +93,11 @@ if ($s === 'users' && $post) {
         redirect('?s=users');
     }
 
-    // Speichern (neu oder bearbeiten)
-    // Anmeldename ist die E-Mail-Adresse (Spalte benutzername, klein geschrieben)
     $email = User::loginName((string) ($_POST['email'] ?? ''));
     $input = [
         'username' => $email,
         'name' => trim((string) ($_POST['name'] ?? '')),
         'email' => $email,
-        // Neue Konten sind aktiv; die Checkbox „Konto aktiv“ gibt es nur beim Bearbeiten
         'active' => !$member || !empty($_POST['active']) ? 1 : 0,
     ];
     $pw = (string) ($_POST['password'] ?? '');
@@ -145,7 +133,6 @@ if ($s === 'users' && $post) {
     }
 }
 
-// ---------------------------------------------------------------- Vorlagen (Design der Buchungsseiten)
 if ($s === 'template' && $post) {
     $id = (int) ($_POST['id'] ?? 0);
     if ($id > 0 && !Templates::find($id)) {
@@ -185,7 +172,6 @@ if ($s === 'preview') {
     if (!$v) {
         redirect('?s=templates');
     }
-    // Beispieltermine an den nächsten Werktagen, jeweils vormittags und nachmittags
     $free = [];
     for ($day = strtotime('tomorrow'), $n = 0; $n < 6; $day += 86400) {
         if ((int) local($day)->format('N') >= 6) {
@@ -319,7 +305,6 @@ if ($s === 'templates') {
     exit;
 }
 
-// ---------------------------------------------------------------- Einstellungen speichern
 const SETTINGS = [
     'company' => ['Firmenname', 'Erscheint im Kopf der Buchungsseite und als Absendername der E-Mails.'],
     'logo_url' => ['Logo-Adresse (optional)', 'Vollständige https-Adresse eines Logos. Ersetzt den Firmennamen im Kopf.'],
@@ -369,7 +354,6 @@ if ($s === 'settings' && $post) {
     redirect('?s=settings');
 }
 
-// ---------------------------------------------------------------- Mail-Protokoll anzeigen
 if ($s === 'mail') {
     $file = basename((string) ($_GET['file'] ?? ''));
     $path = config()['data_dir'] . '/mails/' . $file;
@@ -380,7 +364,6 @@ if ($s === 'mail') {
     }
     $raw = (string) file_get_contents($path);
     [$header, $body] = array_pad(explode("\r\n\r\n", $raw, 2), 2, '');
-    // Textteil lesbar machen
     $text = $body;
     if (preg_match('/Content-Transfer-Encoding: quoted-printable\r\n\r\n(.*?)(?:\r\n--(?:pb|tb)-|$)/s', $raw, $m)) {
         $text = quoted_printable_decode($m[1]);
@@ -394,7 +377,6 @@ if ($s === 'mail') {
         . '<pre class="mail-header">' . e($headerText) . '</pre><pre class="mail-text">' . e($text) . '</pre>' . $attachment, 'settings');
     exit;
 }
-// ================================================================ Seiten
 
 if ($s === 'users' && (isset($_GET['id']) || isset($GLOBALS['form']) || isset($_GET['new']))) {
     if (isset($GLOBALS['form'])) {
@@ -525,7 +507,6 @@ if ($s === 'settings') {
     require __DIR__ . '/../../src/admin_payments.php';
     $html .= admin_payments_html();
 
-    // Systemstatus
     $cfg = config();
     $status = [
         ['PHP-Version', PHP_VERSION, version_compare(PHP_VERSION, '8.1', '>=')],
@@ -564,7 +545,6 @@ if ($s === 'settings') {
 }
 
 
-// Standard: Mitarbeiterliste
 $list = Db::all('SELECT n.*,
         (SELECT COUNT(*) FROM event_types a WHERE a.user_id = n.id) AS event_types,
         (SELECT COUNT(*) FROM event_types a WHERE a.user_id = n.id AND a.active = 1) AS active_event_types,

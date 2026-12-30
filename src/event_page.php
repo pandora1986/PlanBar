@@ -1,11 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/*
- * Öffentliche Seite einer Veranstaltung: /<slug> (eingebunden aus public/index.php).
- * Ablauf: Infos + Anmeldeformular → Prüfen → Bestätigung. Zustand in versteckten Feldern, ohne Cookies.
- */
-
 const EVENT_STEPS = ['data' => 'Anmeldung', 'review' => 'Prüfen', 'done' => 'Bestätigung'];
 
 function event_page(array $eventType): void
@@ -109,7 +104,6 @@ function event_page(array $eventType): void
     if ($errors) {
         $html .= '<div class="alert error" role="alert">' . e($errors['general'] ?? 'Bitte prüfen Sie die markierten Angaben.') . '</div>';
     }
-    // Mit Zahlung im ganzen Fenster absenden: Die Zahlseite von Stripe lässt sich nicht in einem eingebetteten Rahmen öffnen
     $form = '<form method="post" action="' . e(event_type_url($eventType)) . '" class="booking" id="anmeldung"' . ($withPayment ? ' target="_top"' : '') . '>'
         . '<input type="hidden" name="t" value="' . $start . '">';
     if ($withPayment && Payments::testMode()) {
@@ -192,7 +186,6 @@ function event_page(array $eventType): void
     page($eventType['title'], $html, $open ? ['steps' => EVENT_STEPS, 'active' => 'data'] : []);
 }
 
-/** Bild, Titel, Eckdaten und Status (abgesagt, ausgebucht, Anmeldung geschlossen). */
 function event_head(array $eventType, array $event, int $free): string
 {
     $html = '';
@@ -224,7 +217,6 @@ function event_head(array $eventType, array $event, int $free): string
     return $html;
 }
 
-/** Beschreibung, Zielgruppe, Ablauf, Referenten, Hinweis zum Ort. */
 function event_info(array $eventType, array $event): string
 {
     $html = '<div class="intro">' . paragraph((string) $eventType['intro']) . '</div>';
@@ -251,7 +243,6 @@ function event_info(array $eventType, array $event): string
     return $html;
 }
 
-/** Rückkehr von der Stripe-Zahlseite: Sitzung selbst nachfragen (der Webhook kann später kommen oder fehlen). */
 function event_paid(array $eventType, string $sessionId): void
 {
     try {
@@ -280,7 +271,6 @@ function event_paid(array $eventType, string $sessionId): void
         . 'Sie können sich gern erneut anmelden.</p><div class="actions left"><a class="btn primary" href="' . e(event_type_url($eventType)) . '">Zur Anmeldung</a></div>');
 }
 
-/** Abbruch auf der Stripe-Zahlseite („Zurück“): Reservierung freigeben. */
 function event_abort(array $eventType, array $event, string $token): void
 {
     $b = Db::one('SELECT * FROM bookings WHERE token = ? AND event_type_id = ?', [$token, (int) $eventType['id']]);

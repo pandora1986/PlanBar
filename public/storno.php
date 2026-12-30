@@ -1,8 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/* Absage eines Termins über den Link aus der Bestätigungsmail: storno.php?t=<token> */
-
 require __DIR__ . '/../src/bootstrap.php';
 security_header(false);
 

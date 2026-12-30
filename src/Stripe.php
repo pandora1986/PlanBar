@@ -5,14 +5,9 @@ final class StripeError extends RuntimeException
 {
 }
 
-/**
- * Stripe-API (Checkout Sessions, Erstattungen) ohne SDK. Formularkodierte Anfragen, feste API-Version,
- * damit eine Umstellung im Stripe-Dashboard das Verhalten nicht ändert.
- */
 final class Stripe
 {
     public const API_VERSION = '2026-06-24.dahlia';
-    /** Zeitfenster für die Signatur eines Webhooks */
     public const TOLERANCE = 300;
 
     public function __construct(private string $key, private string $apiUrl = 'https://api.stripe.com/v1')
@@ -68,19 +63,12 @@ final class Stripe
         return $data;
     }
 
-    /**
-     * Lesender Verbindungstest, den auch ein eingeschränkter Schlüssel mit dem Recht „Checkout Sessions“ darf
-     * (GET /balance bräuchte zusätzlich das Recht „Balance“).
-     */
     public function check(): void
     {
         $this->call('GET', '/checkout/sessions', ['limit' => 1]);
     }
 
-    /**
-     * Checkout-Sitzung für eine Anmeldung. Die Zahlarten kommen aus dem Stripe-Dashboard (keine feste Liste).
-     * @return array<string,mixed>
-     */
+    /** @return array<string,mixed> */
     public function createSession(array $p): array
     {
         return $this->call('POST', '/checkout/sessions', [
@@ -122,9 +110,6 @@ final class Stripe
         return $this->call('POST', '/refunds', ['payment_intent' => $paymentIntent, 'amount' => $cents, 'metadata' => ['planbar' => '1']], $idempotencyKey);
     }
 
-    /**
-     * Prüft die Kopfzeile Stripe-Signature (t=…,v1=…) eines Webhooks: HMAC-SHA256 über „t.Body“ mit dem whsec_-Geheimnis.
-     */
     public static function verifySignature(string $payload, string $header, string $secret, ?int $now = null, int $tolerance = self::TOLERANCE): bool
     {
         if ($secret === '' || $header === '') {
@@ -152,7 +137,6 @@ final class Stripe
         return false;
     }
 
-    /** Kopfzeile wie von Stripe, für Tests. */
     public static function signatureHeader(string $payload, string $secret, int $t): string
     {
         return 't=' . $t . ',v1=' . hash_hmac('sha256', $t . '.' . $payload, $secret);

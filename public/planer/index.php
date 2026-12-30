@@ -1,11 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/*
- * Terminplaner für Mitarbeiter: eigene Aktionen (Zeitfenster, Pflichtfelder, Kalender), Buchungen, Profil.
- * Anmeldung mit dem Mitarbeiterkonto aus der Nutzerverwaltung (/admin/). Jeder sieht nur seine eigenen Aktionen.
- */
-
 const PB_AREA = 'planner';
 require __DIR__ . '/../../src/bootstrap.php';
 security_header(true);
@@ -17,7 +12,6 @@ if ($post) {
     check_csrf();
 }
 
-// ---------------------------------------------------------------- Anmeldung
 if (!Auth::loggedIn()) {
     $errors = '';
     if ($post && $s === 'login') {
@@ -45,7 +39,6 @@ if ($s === 'logout' && $post) {
     Auth::logout();
 }
 
-// Konto bei jedem Aufruf prüfen: gesperrte oder gelöschte Konten werden abgemeldet
 $me = User::find((int) ($_SESSION['user_id'] ?? 0));
 if (!$me || (int) $me['active'] !== 1) {
     $_SESSION = [];
@@ -56,7 +49,6 @@ $_SESSION['display_name'] = $me['name'];
 $_SESSION['must_change_password'] = (int) $me['must_change_password'] === 1;
 define('ME', (int) $me['id']);
 
-/** Aktion nur laden, wenn sie dem angemeldeten Mitarbeiter gehört. */
 function own_event_type(int $id): ?array
 {
     return Db::one('SELECT * FROM event_types WHERE id = ? AND user_id = ?', [$id, ME]);
@@ -69,7 +61,6 @@ function not_found(string $active = 'event_types'): never
     exit;
 }
 
-// ---------------------------------------------------------------- Profil
 if ($s === 'profile' && $post) {
     if (isset($_POST['data'])) {
         $name = trim((string) ($_POST['name'] ?? ''));
@@ -149,7 +140,6 @@ if ($s === 'profile' && $post) {
     redirect('?s=profile');
 }
 
-// Solange ein neues Passwort verlangt wird, nur die Profilseite
 if ($_SESSION['must_change_password'] && $s !== 'profile') {
     redirect('?s=profile');
 }
@@ -205,7 +195,6 @@ if ($s === 'profile') {
     exit;
 }
 
-// ---------------------------------------------------------------- Hilfen
 function number_field(string $name, string $label, int|string $value, int $min, int $max, string $unit = '', string $help = ''): string
 {
     $input = '<input type="number" id="' . e($name) . '" name="type[' . e($name) . ']" value="' . e($value) . '" min="' . $min . '" max="' . $max . '" required>'
@@ -213,7 +202,6 @@ function number_field(string $name, string $label, int|string $value, int $min, 
     return setting_row($name, $label, $input, $help);
 }
 
-/** Eine Einstellung pro Zeile: Bezeichnung · Eingabe · Erklärung */
 function setting_row(string $id, string $label, string $input, string $help): string
 {
     return '<div class="setting-row"><label for="' . e($id) . '">' . e($label) . '</label>'
@@ -240,7 +228,6 @@ function period_text(int $eventTypeId): string
     return e($text) . ($past ? ' <span class="badge-grey">vorbei</span>' : '');
 }
 
-/** Zeile der Aktionsübersicht für eine Veranstaltung. */
 function event_row(array $type): string
 {
     $taken = (int) $type['persons'];
@@ -266,7 +253,6 @@ const EVENT_TYPE_DEFAULTS = [
     'confirmation' => '', 'active' => 1, 'template_id' => null,
 ];
 
-/** Auswahlfeld für das Design der Buchungsseite. */
 function template_select(int $selected): string
 {
     $templates = Templates::all();
@@ -285,8 +271,7 @@ function template_select(int $selected): string
     return $h;
 }
 
-/** Kalender prüfen und Ergebnis als Meldungen liefern. */
-/** @return list<string> Fehlermeldungen zu Kalender-Adressen (Zielkalender und weitere, eine pro Zeile) */
+/** @return list<string> */
 function calendar_url_errors(string $target, string $others): array
 {
     $errors = [];
@@ -330,10 +315,7 @@ function test_calendar(array $eventType): array
     return $result;
 }
 
-/**
- * Felder aus dem Formular (fe[…]) lesen und prüfen. Fehlermeldungen werden an $errors angehängt.
- * @return list<array>
- */
+/** @return list<array> */
 function read_fields(array &$errors): array
 {
     $fields = [];
@@ -372,7 +354,6 @@ function read_fields(array &$errors): array
     return $fields;
 }
 
-/** Felder einer Aktion speichern; nicht mehr enthaltene Felder werden gelöscht. Läuft in der Transaktion des Aufrufers. */
 function save_fields(int $id, array $fields): void
 {
     $keep = [];
@@ -390,11 +371,6 @@ function save_fields(int $id, array $fields): void
     Db::execute("DELETE FROM fields WHERE event_type_id = ? AND id NOT IN ($placeholder)", [$id]);
 }
 
-/**
- * Eingabekarte für ein Feld. $withStep = false blendet „Abfrage“ aus (Veranstaltungen haben keine Terminauswahl).
- * $inNoscript: Karte steht selbst in <noscript> (Ersatz ohne JavaScript), dann ohne inneres <noscript> – verschachtelt
- * würde das äußere mit JavaScript zu früh enden.
- */
 function field_card(string $i, array $f, bool $withStep = true, bool $inNoscript = false): string
 {
     $order = '<label class="sort-order">Reihenfolge <input type="number" name="fields[' . $i . '][sort_order]" value="' . (int) ($f['sort_order'] ?? 0) . '" min="0" max="9999"></label>';
@@ -420,7 +396,6 @@ function field_card(string $i, array $f, bool $withStep = true, bool $inNoscript
         . '<div class="field"><label>Hinweis unter der Frage (optional)</label><input name="fields[' . $i . '][note]" value="' . e($f['note'] ?? '') . '"></div>'
         . '<div class="field-card-footer">'
         . '<label class="toggle"><input type="checkbox" name="fields[' . $i . '][required]" value="1"' . (!empty($f['required']) ? ' checked' : '') . '> Pflichtfeld</label>'
-        // Mit JavaScript per Ziehen (Anfasser) bzw. Pfeiltasten sortiert, ohne JavaScript über die Zahl (gleicher Name, das Zahlenfeld kommt zuletzt und gilt)
         . ($inNoscript ? $order
             : '<button type="button" class="drag-handle" data-drag hidden title="Ziehen zum Verschieben (oder Pfeiltasten)" aria-label="Feld verschieben – mit Pfeiltasten nach oben oder unten">'
             . '<span aria-hidden="true">⠿</span> Verschieben</button>'
@@ -430,7 +405,6 @@ function field_card(string $i, array $f, bool $withStep = true, bool $inNoscript
         . '</div></div>';
 }
 
-/** Abschnitt „Abgefragte Angaben“ mit allen Feldkarten. */
 function fields_block(array $fields, string $help, bool $withStep = true): string
 {
     $html = '<section class="block"><h2>Abgefragte Angaben</h2><p class="help">' . e($help) . '</p>'
@@ -444,7 +418,6 @@ function fields_block(array $fields, string $help, bool $withStep = true): strin
         . '<noscript>' . field_card((string) $i, ['required' => 1], $withStep, true) . '</noscript></section>';
 }
 
-/** Kopie einer eigenen Aktion (inaktiv, mit Zeitfenstern, Feldern und ggf. Veranstaltungsdaten als Entwurf). @return int neue ID */
 function duplicate_event_type(int $id): int
 {
     $orig = own_event_type($id) ?? not_found();
@@ -482,14 +455,12 @@ function duplicate_event_type(int $id): int
     return $newId;
 }
 
-// ---------------------------------------------------------------- Veranstaltungen
 if ($s === 'event') {
     require __DIR__ . '/../../src/planner_event.php';
     planner_event_page($post ? planner_event_save() : null);
     exit;
 }
 
-// ---------------------------------------------------------------- Aktionen speichern/duplizieren/löschen
 if ($s === 'event_type' && $post) {
     $id = (int) ($_POST['id'] ?? 0);
     if ($id > 0 && (own_event_type($id)['kind'] ?? 'appointment') !== 'appointment') {
@@ -508,7 +479,6 @@ if ($s === 'event_type' && $post) {
     if ($type['calendar_mode'] !== 'own') {
         $type['calendar_url'] = $type['conflict_urls'] = '';
     }
-    // Gelöschte oder unbekannte Vorlage = Standard-Aussehen
     $templateId = (int) ($input['template_id'] ?? 0);
     $type['template_id'] = $templateId > 0 && Db::value('SELECT 1 FROM templates WHERE id = ?', [$templateId]) ? $templateId : null;
     $type['id'] = $id;
@@ -529,14 +499,12 @@ if ($s === 'event_type' && $post) {
     $fieldErrors = [];
     $fields = read_fields($fieldErrors);
 
-    // Duplizieren
     if (isset($_POST['duplicate']) && $id > 0) {
         $newId = duplicate_event_type($id);
         message('ok', 'Kopie angelegt (noch nicht aktiv). Bitte Titel, Adresse und Zeitfenster anpassen.');
         redirect('?s=event_type&id=' . $newId);
     }
 
-    // Löschen
     if (isset($_POST['delete']) && $id > 0) {
         $count = (int) Db::value('SELECT COUNT(*) FROM bookings WHERE event_type_id = ?', [$id]);
         if ($count > 0) {
@@ -548,7 +516,6 @@ if ($s === 'event_type' && $post) {
         redirect('?s=event_types');
     }
 
-    // Prüfen
     $errors = [];
     if ($type['title'] === '') {
         $errors[] = 'Bitte einen Titel angeben.';
@@ -644,7 +611,6 @@ if ($s === 'event_type' && $post) {
     }
 }
 
-// ---------------------------------------------------------------- Buchungen: Aktionen
 if ($s === 'bookings' && $post) {
     $b = Db::one('SELECT * FROM bookings WHERE id = ?', [(int) ($_POST['booking'] ?? 0)]);
     $bookingType = $b ? own_event_type((int) $b['event_type_id']) : null;
@@ -668,14 +634,12 @@ if ($s === 'bookings' && $post) {
 }
 
 
-// ---------------------------------------------------------------- Gästeliste einer Veranstaltung (druckfertig)
 if ($s === 'guest_list') {
     require __DIR__ . '/../../src/guest_list.php';
     guest_list_page((int) ($_GET['event_type'] ?? 0), ME);
     exit;
 }
 
-// ---------------------------------------------------------------- CSV-Export
 if ($s === 'export') {
     $eventTypeId = (int) ($_GET['event_type'] ?? 0);
     $rows = Db::all('SELECT b.*, a.title FROM bookings b JOIN event_types a ON a.id = b.event_type_id
@@ -696,7 +660,7 @@ if ($s === 'export') {
         foreach (Booking::answers($window) as [$label, $value]) {
             $answers[$label] = $value;
         }
-        $cell = fn ($v) => preg_match('/^[=+\-@]/', (string) $v) ? "'" . $v : $v; // keine Formeln in Excel
+        $cell = fn ($v) => preg_match('/^[=+\-@]/', (string) $v) ? "'" . $v : $v;
         fputcsv($out, array_map($cell, [
             $window['title'], local((int) $window['start'])->format('d.m.Y'), timeOfDay((int) $window['start']), timeOfDay((int) $window['end']), $window['name'], $window['email'], (int) $window['persons'],
             ...array_map(fn ($k) => $answers[$k] ?? '', array_keys($columns)),
@@ -707,8 +671,6 @@ if ($s === 'export') {
     }
     exit;
 }
-
-// ================================================================ Seiten
 
 if ($s === 'event_type') {
     $id = (int) ($_GET['id'] ?? $_POST['id'] ?? 0);
@@ -756,10 +718,8 @@ if ($s === 'event_type') {
 
     $html .= '<form method="post" action="?s=event_type" class="aktionsformular" id="event-type-form">' . csrf_field()
         . '<input type="hidden" name="id" value="' . (int) $id . '">'
-        // Standard-Knopf für die Enter-Taste
         . '<button type="submit" name="save" value="1" class="default-btn" tabindex="-1" aria-hidden="true">Speichern</button>';
 
-    // Grunddaten
     $html .= '<section class="block"><h2>Grunddaten</h2><div class="grid2">'
         . '<div class="field"><label for="title">Titel</label><input id="title" name="type[title]" value="' . e($type['title']) . '" required maxlength="200" placeholder="z. B. Mietergespräche Rodauer Weg 29"></div>'
         . '<div class="field"><label for="slug">Adresse der Buchungsseite</label><div class="with-prefix"><span>' . e(base_url()) . '/</span><input id="slug" name="type[slug]" value="' . e($type['slug']) . '" pattern="[a-z0-9][a-z0-9\-]*" maxlength="80" placeholder="wird aus dem Titel erzeugt"></div></div>'
@@ -770,7 +730,6 @@ if ($s === 'event_type') {
         . template_select((int) ($type['template_id'] ?? 0))
         . '</section>';
 
-    // Zeitfenster
     $html .= '<section class="block"><h2>Buchbare Zeitfenster</h2>'
         . '<p class="help">Termine werden nur innerhalb dieser Zeiträume angeboten, z. B. 17.01.–19.01., jeweils 08:00–17:00 Uhr. Für eine Mittagspause zwei Zeilen anlegen (08:00–12:00 und 13:00–17:00).</p>'
         . '<div class="table-scroll"><table class="time-windows"><thead><tr><th>Datum von</th><th>Datum bis</th><th>Uhrzeit von</th><th>Uhrzeit bis</th><th>Wochentage</th><th></th></tr></thead><tbody data-rows="windows">';
@@ -800,10 +759,8 @@ if ($s === 'event_type') {
     $html .= setting_row('cancel_hours', 'Online-Absage', $cancelSelect, 'Bis wann Kunden über den Link in der Bestätigungsmail selbst absagen können.')
         . '</div></section>';
 
-    // Felder
     $html .= fields_block($fields, 'Name und E-Mail-Adresse werden immer abgefragt. Hier legen Sie weitere Felder an. Felder „Vor der Terminauswahl“ erscheinen auf einer eigenen Fragen-Seite vor dem Kalender (z. B. Art des Termins).');
 
-    // Kalender & Benachrichtigung
     $profileTarget = trim((string) $me['calendar_url']);
     $mode = in_array($type['calendar_mode'] ?? '', Booking::CALENDAR_MODES, true) ? $type['calendar_mode'] : 'profile';
     $radio = fn (string $value, string $label, string $help) => '<label class="choice-option"><input type="radio" name="type[calendar_mode]" id="calendar_mode_' . $value . '" value="' . $value . '"'
@@ -834,7 +791,6 @@ if ($s === 'event_type') {
     }
     $html .= '</div></form>';
 
-    // Vorschau
     if ($id && !$errors && !isset($GLOBALS['form'])) {
         $html .= '<section class="block preview"><h2>Vorschau freie Termine</h2>';
         try {
@@ -975,7 +931,6 @@ if ($s === 'bookings') {
     exit;
 }
 
-// Standard: Aktionsübersicht
 $eventTypes = Db::all('SELECT a.*,
         (SELECT COUNT(*) FROM bookings b WHERE b.event_type_id = a.id AND b.status = \'confirmed\' AND b.end > ?) AS upcoming,
         (SELECT COUNT(*) FROM bookings b WHERE b.event_type_id = a.id AND b.status = \'confirmed\') AS total,

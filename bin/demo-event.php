@@ -1,9 +1,6 @@
 <?php
 declare(strict_types=1);
 
-// Legt die Beispiel-Veranstaltungen „demo-veranstaltung“ (kostenfrei) und „demo-seminar“ (25 €, Online-Zahlung, sofern eingerichtet)
-// an (Staging/Test) oder schiebt sie in die Zukunft, wenn sie vorbei sind. Gehört dem Demo-Mitarbeiter aus bin/demo.php. Aufruf: php bin/demo-event.php
-
 if (PHP_SAPI !== 'cli') {
     exit;
 }

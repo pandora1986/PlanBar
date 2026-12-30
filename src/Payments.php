@@ -1,20 +1,8 @@
 <?php
 declare(strict_types=1);
 
-/**
- * Zusatzmodul Online-Zahlung (Stripe) mit Rechnung aus sevDesk für Veranstaltungen.
- * Konzept: docs/konzept-eventbuchung-stripe-sevdesk.md
- *
- * Ablauf: Anmeldung → Buchung 'pending_payment' (Plätze reserviert) + payments 'open' → Stripe Checkout →
- * Webhook bzw. Danke-Seite bzw. Abgleich (bin/worker.php) → Buchung 'confirmed', payments 'paid', Bestätigungsmails →
- * Auftrag Rechnung (sevDesk: Kontakt, Entwurf, Versand, als bezahlt buchen). Absage mit Erstattung → payments 'refunded'
- * → Auftrag Gutschrift (cancelInvoice, Versand, Rückzahlung buchen).
- *
- * Zugangsdaten: aus config.php bzw. Umgebung (payments.*, Vorrang) oder verschlüsselt aus der Nutzerverwaltung.
- */
 final class Payments
 {
-    /** Gültigkeit einer Checkout-Sitzung (Stripe-Minimum: 30 Minuten) */
     public const SESSION_MINUTES = 30;
     public const SECRETS = [
         'stripe_key' => 'Stripe-Schlüssel',
@@ -25,9 +13,6 @@ final class Payments
     public const TAX_RATES = [19, 7];
     private const MAX_ATTEMPTS = 8;
 
-    // ------------------------------------------------------------ Einstellungen
-
-    /** Wert aus der Server-Konfiguration (config.php / Umgebung), leer = nicht gesetzt. */
     public static function fromServer(string $name): string
     {
         return trim((string) (config()['payments'][$name] ?? ''));
@@ -58,7 +43,6 @@ final class Payments
         log_error("Zahlung: " . self::SECRETS[$name] . ($value === '' ? ' entfernt' : ' gespeichert (' . self::mask($value) . ')') . ' von ' . ($_SESSION['display_name'] ?? 'CLI'));
     }
 
-    /** „rk_live_…a1B2“ */
     public static function mask(string $value): string
     {
         preg_match('/^((?:sk|rk|whsec)_(?:test_|live_)?)/', $value, $m);
@@ -72,7 +56,7 @@ final class Payments
             return $server;
         }
         if (self::invoiceSimulation() && $name !== 'tax_rate') {
-            return '1'; // IDs der Simulation
+            return '1';
         }
         $v = setting('pay_' . $name);
         return $name === 'tax_rate' && $v === '' ? '19' : $v;
@@ -89,22 +73,16 @@ final class Payments
         return self::fromServer('sevdesk_api_url') === Sevdesk::SIMULATION;
     }
 
-    /**
-     * Rechnungen nur simulieren: per Konfiguration (Tests, Staging) und immer im Stripe-Testmodus,
-     * damit Testzahlungen keine echten Rechnungen in der Buchhaltung erzeugen.
-     */
     public static function invoiceSimulation(): bool
     {
         return self::sevdeskSimulation() || (self::active() && self::testMode() && self::secret('sevdesk_token') !== '');
     }
 
-    /** sevDesk für Rechnungen und Gutschriften (im Testmodus die Simulation). */
     public static function sevdesk(): ?Sevdesk
     {
         return self::invoiceSimulation() ? new Sevdesk('', Sevdesk::SIMULATION) : self::sevdeskAccount();
     }
 
-    /** Das hinterlegte sevDesk-Konto, für die Auswahllisten in der Nutzerverwaltung. */
     public static function sevdeskAccount(): ?Sevdesk
     {
         if (self::sevdeskSimulation()) {
@@ -114,7 +92,6 @@ final class Payments
         return $token === '' ? null : new Sevdesk($token, self::fromServer('sevdesk_api_url') ?: 'https://my.sevdesk.de/api/v1');
     }
 
-    /** Modul aktiv = Stripe-Schlüssel hinterlegt. Dann gilt für jede Veranstaltung mit Preis: Anmeldung nur mit Zahlung. */
     public static function active(): bool
     {
         return self::secret('stripe_key') !== '';
@@ -136,8 +113,6 @@ final class Payments
         return (int) $event['price_cents'] > 0 && self::active();
     }
 
-    // ------------------------------------------------------------ Rechnungsangaben
-
     public const BILLING_FIELDS = ['company' => 200, 'vat_id' => 30, 'street' => 200, 'postal_code' => 12, 'city' => 100, 'country' => 60];
 
     public static function billingFrom(array $input): array
@@ -150,7 +125,7 @@ final class Payments
         return $b;
     }
 
-    /** @return array<string,string> Feld => Fehlermeldung */
+    /** @return array<string,string> */
     public static function billingErrors(array $b): array
     {
         $errors = [];
@@ -169,17 +144,11 @@ final class Payments
         return $errors;
     }
 
-    // ------------------------------------------------------------ Zahlung starten, bestätigen, ablaufen lassen
-
     public static function forBooking(int $bookingId): ?array
     {
         return Db::one('SELECT * FROM payments WHERE booking_id = ?', [$bookingId]);
     }
 
-    /**
-     * Legt zur reservierten Buchung die Zahlung und die Checkout-Sitzung an. @return string Adresse der Stripe-Zahlseite
-     * Schlägt Stripe fehl, wird die Reservierung freigegeben und die Ausnahme weitergereicht.
-     */
     public static function start(array $booking, array $eventType, array $event, array $billing): string
     {
         $stripe = self::stripe() ?? throw new RuntimeException('Online-Zahlung ist nicht eingerichtet.');
@@ -206,9 +175,6 @@ final class Payments
         return (string) $session['url'];
     }
 
-    /**
-     * Wertet eine Checkout-Sitzung aus (Webhook, Danke-Seite, Abgleich). @return ?array die Zahlung danach
-     */
     public static function applySession(array $session, bool $asyncFailed = false): ?array
     {
         $p = Db::one('SELECT * FROM payments WHERE stripe_session = ?', [(string) ($session['id'] ?? '')]);
@@ -220,7 +186,6 @@ final class Payments
         } elseif ($asyncFailed || ($session['status'] ?? '') === 'expired') {
             self::release($p, $asyncFailed ? 'failed' : 'expired');
         } elseif (($session['status'] ?? '') === 'complete' && $p['status'] === 'open') {
-            // Zahlart mit späterer Bestätigung (z. B. Lastschrift): Platz bleibt reserviert, bis Stripe Erfolg oder Fehlschlag meldet
             Db::update('payments', (int) $p['id'], ['status' => 'processing', 'expires' => time() + 14 * 86400]);
         }
         return self::forBooking((int) $p['booking_id']);
@@ -234,12 +199,11 @@ final class Payments
             $p = Db::one('SELECT * FROM payments WHERE id = ?', [(int) $p['id']]);
             if (!in_array($p['status'], ['open', 'processing', 'expired', 'failed'], true)) {
                 $pdo->exec('COMMIT');
-                return; // schon verarbeitet
+                return;
             }
             $booking = Db::one('SELECT * FROM bookings WHERE id = ?', [(int) $p['booking_id']]);
             $overbooked = false;
             if ($booking['status'] !== 'pending_payment') {
-                // Reservierung war schon freigegeben (abgebrochen, abgelaufen) und doch bezahlt: nur bestätigen, wenn noch Platz ist
                 $event = Event::load((int) $booking['event_type_id']);
                 $overbooked = !$event || Event::free($event, Event::taken((int) $booking['event_type_id'])) < (int) $booking['persons'];
             }
@@ -261,7 +225,6 @@ final class Payments
         after_response(fn () => self::runJob((int) $p['id']));
     }
 
-    /** Gibt eine nicht bezahlte Reservierung frei. */
     private static function release(array $p, string $status): void
     {
         $n = Db::execute("UPDATE payments SET status = ? WHERE id = ? AND status IN ('open', 'processing')", [$status, (int) $p['id']]);
@@ -270,7 +233,6 @@ final class Payments
         }
     }
 
-    /** Kunde bricht auf der Stripe-Seite ab: Sitzung beenden und Platz freigeben, außer Stripe meldet sie als bezahlt. */
     public static function abort(array $booking): ?array
     {
         $p = self::forBooking((int) $booking['id']);
@@ -286,11 +248,10 @@ final class Payments
             return $session ? self::applySession($session) : $p;
         } catch (Throwable $e) {
             log_error("Zahlung {$p['id']}: Abbruch nicht bei Stripe bestätigt: " . $e->getMessage());
-            return $p; // Abgleich im Hintergrund klärt es nach Ablauf
+            return $p;
         }
     }
 
-    /** Danke-Seite: Sitzung bei Stripe nachfragen, falls der Webhook noch nicht da war. */
     public static function confirmFromReturn(string $sessionId): ?array
     {
         $stripe = self::stripe();
@@ -300,9 +261,6 @@ final class Payments
         return self::applySession($stripe->session($sessionId));
     }
 
-    // ------------------------------------------------------------ Webhook
-
-    /** @return string Ergebnis für das Protokoll */
     public static function handleWebhook(array $event): string
     {
         $id = (string) ($event['id'] ?? '');
@@ -314,7 +272,7 @@ final class Payments
         try {
             return self::dispatch($type, $object);
         } catch (Throwable $e) {
-            Db::execute('DELETE FROM stripe_events WHERE id = ?', [$id]); // Stripe wiederholt, dann erneut verarbeiten
+            Db::execute('DELETE FROM stripe_events WHERE id = ?', [$id]);
             throw $e;
         }
     }
@@ -334,7 +292,6 @@ final class Payments
         return 'ignoriert';
     }
 
-    /** Erstattung, die nicht aus PlanBar kam (Stripe-Dashboard). */
     private static function externalRefund(string $intent, int $cents): bool
     {
         $p = $intent !== '' ? Db::one('SELECT * FROM payments WHERE stripe_payment_intent = ?', [$intent]) : null;
@@ -354,12 +311,6 @@ final class Payments
         return true;
     }
 
-    // ------------------------------------------------------------ Absage
-
-    /**
-     * Wird von Booking::cancel aufgerufen, bevor die Mails rausgehen. Erstattet bei $refund den vollen Betrag.
-     * Eine offene Reservierung wird bei Stripe beendet.
-     */
     public static function onCancel(array $booking, bool $refund): void
     {
         $p = self::forBooking((int) $booking['id']);
@@ -386,7 +337,6 @@ final class Payments
         }
     }
 
-    /** Zusatz für die Mails an den Kunden. */
     public static function mailNote(array $booking, string $kind): string
     {
         $p = self::forBooking((int) $booking['id']);
@@ -404,16 +354,12 @@ final class Payments
         return '';
     }
 
-    // ------------------------------------------------------------ Rechnung und Gutschrift (Aufträge)
-
-    /** Arbeitet die anstehenden Schritte einer Zahlung ab. Mehrfacher Aufruf ist unschädlich (Sperre über job_next). */
     public static function runJob(int $paymentId, ?int $now = null): void
     {
         $now ??= time();
         if (!self::invoicesActive()) {
             return;
         }
-        // Für 5 Minuten beanspruchen; parallel laufende Aufrufe (Webhook, Danke-Seite, Hintergrund) überspringen
         if (Db::execute('UPDATE payments SET job_next = ? WHERE id = ? AND job_next <= ?', [$now + 300, $paymentId, $now]) === 0) {
             return;
         }
@@ -436,14 +382,13 @@ final class Payments
         }
     }
 
-    /** Nächster offener Schritt oder null. */
     public static function nextStep(array $p): ?string
     {
         if (!in_array($p['status'], ['paid', 'refunded'], true)) {
             return null;
         }
         if ($p['status'] === 'refunded' && in_array($p['invoice_step'], ['', 'contact'], true)) {
-            return 'skip_invoice'; // erstattet, bevor eine Rechnung entstand
+            return 'skip_invoice';
         }
         $invoice = ['' => 'contact', 'contact' => 'draft', 'draft' => 'send', 'sent' => 'book'][$p['invoice_step']] ?? null;
         if ($invoice !== null) {
@@ -486,7 +431,6 @@ final class Payments
                     $invoice = $sev->createInvoice($payload);
                 } catch (SevdeskError $e) {
                     if (stripos($e->getMessage(), 'contact') !== false || stripos($e->getMessage(), 'kontakt') !== false) {
-                        // Kontakt in sevDesk gelöscht: beim nächsten Versuch neu anlegen
                         Db::execute('DELETE FROM sevdesk_contacts WHERE contact_id = ?', [$p['sevdesk_contact']]);
                         Db::update('payments', $id, ['invoice_step' => '', 'sevdesk_contact' => '']);
                     }
@@ -525,7 +469,7 @@ final class Payments
         }
     }
 
-    /** Hintergrundlauf (bin/worker.php): offene Zahlungen abgleichen, Aufträge abarbeiten. @return array<string,int> Zähler */
+    /** @return array<string,int> */
     public static function work(?int $now = null): array
     {
         $now ??= time();
@@ -546,7 +490,6 @@ final class Payments
                 }
             }
         }
-        // Reservierungen ohne Stripe-Sitzung (Fehler beim Anlegen) nach Ablauf freigeben
         foreach (Db::all("SELECT * FROM payments WHERE stripe_session = '' AND status = 'open' AND expires < ?", [$now]) as $p) {
             self::release($p, 'failed');
         }
@@ -561,7 +504,6 @@ final class Payments
         return $count;
     }
 
-    /** Nach Fehlern: Auftrag sofort neu anstoßen (Knopf im Terminplaner). */
     public static function retry(int $paymentId): void
     {
         Db::update('payments', $paymentId, ['job_next' => 0, 'job_attempts' => 0]);
@@ -583,9 +525,6 @@ final class Payments
         }
     }
 
-    // ------------------------------------------------------------ Anzeige
-
-    /** Kurzer Stand für Terminplaner und Gästeliste, z. B. „bezahlt 50 € · RE-261230-121“. */
     public static function label(array $p): array
     {
         $amount = Event::priceText((int) $p['amount_cents']);
@@ -618,10 +557,6 @@ final class Payments
     }
 }
 
-/**
- * Führt Arbeit nach dem Senden der Antwort aus (Rechnung nach Zahlung, Gutschrift nach Absage), damit Kunde und Stripe
- * nicht warten. In der Kommandozeile (Tests, Worker) sofort.
- */
 function after_response(callable $job): void
 {
     static $jobs = null;

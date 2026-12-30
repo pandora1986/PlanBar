@@ -1,4 +1,3 @@
-// Admin-Bereich: Zeilen hinzufügen, Felder per Ziehen sortieren, Optionsfeld je nach Typ ein-/ausblenden, Rückfragen vor dem Löschen.
 (function () {
   'use strict';
   var counter = 1000;
@@ -39,16 +38,12 @@
     if (ev.target.matches('[data-type]')) {
       toggleOptions(ev.target.closest('[data-field]'));
     }
-    // „Datum bis“ mit „Datum von“ vorbelegen
     if (ev.target.matches('input[name$="[date_from]"]')) {
       var to = ev.target.closest('tr').querySelector('input[name$="[date_to]"]');
       if (to && (!to.value || to.value < ev.target.value)) to.value = ev.target.value;
     }
   });
 
-  // ------------------------------------------------ Felder per Ziehen sortieren
-  // Pointer-Events statt HTML5-Drag&Drop, damit es auch auf Tablet und Handy geht. Nach jeder Verschiebung werden die
-  // versteckten Positionsfelder 10, 20, 30 … neu nummeriert; gespeichert wird wie gehabt mit „Speichern“.
   var dragging = null;
   var pointerY = 0;
   var scrollFrame = 0;
@@ -69,7 +64,6 @@
     }
   }
 
-  // Am Fensterrand weiterrollen, solange gezogen wird
   function edgeScroll() {
     if (!dragging) return;
     var edge = 70;
@@ -114,7 +108,6 @@
   document.addEventListener('pointerup', drop);
   document.addEventListener('pointercancel', drop);
 
-  // Tastatur: Anfasser fokussieren, Pfeiltasten schieben das Feld
   document.addEventListener('keydown', function (ev) {
     var handle = ev.target.closest && ev.target.closest('[data-sortable] [data-drag]');
     if (!handle || (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown')) return;

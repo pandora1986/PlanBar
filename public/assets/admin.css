@@ -1,4 +1,3 @@
-/* PlanBar – Admin-Bereich (ergänzt style.css) */
 body.admin { background: var(--bg); font-size: 15px; }
 
 .admin-header {
@@ -51,7 +50,6 @@ body.admin { background: var(--bg); font-size: 15px; }
 .toggle { display: inline-flex; align-items: center; gap: 8px; font-weight: 400 !important; cursor: pointer; }
 .toggle input { accent-color: var(--accent); width: 1.05rem; height: 1.05rem; }
 
-/* Zeitfenster-Tabelle */
 .table-scroll { overflow-x: auto; }
 table.time-windows { border-collapse: collapse; width: 100%; min-width: 760px; margin-bottom: .75rem; }
 table.time-windows th { text-align: left; font-size: .8rem; color: var(--muted); font-weight: 600; padding: 0 6px 6px; }
@@ -69,7 +67,6 @@ table.time-windows input[type=date], table.time-windows input[type=time] { paddi
 .remove { font-size: .8rem; color: var(--muted); cursor: pointer; white-space: nowrap; font-weight: 400 !important; }
 tr.row:has(.remove input:checked), .field-card:has(.remove input:checked) { opacity: .45; }
 
-/* Feldkarten */
 .field-card { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px 10px; margin-bottom: 12px; background: #fcfcfd; }
 .field-card .field { margin-bottom: .75rem; }
 .field-card label { font-size: .85rem; }
@@ -95,7 +92,6 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; }
 }
 .toolbar .danger { margin-left: auto; }
 
-/* Listen */
 table.list { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 table.list th, table.list td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
 table.list thead th { font-size: .8rem; color: var(--muted); background: #fafbfc; }
@@ -141,7 +137,6 @@ code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: .
 .mail-list li { margin-bottom: 4px; }
 input[type=color] { width: 64px; height: 40px; padding: 2px; border: 1px solid #b9c1cc; border-radius: 8px; }
 
-/* Einstellungen je Zeile: Bezeichnung · Eingabe · Erklärung */
 .settings-list { margin-top: 1.25rem; border-top: 1px solid var(--line); }
 .setting-row {
   display: grid; grid-template-columns: 210px 230px 1fr; gap: 16px; align-items: center;
@@ -157,7 +152,6 @@ input[type=color] { width: 64px; height: 40px; padding: 2px; border: 1px solid #
   .setting-row { grid-template-columns: 1fr; gap: 6px; }
 }
 
-/* Nutzerverwaltung / Profil */
 .button-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: .5rem; }
 .button-row .danger { margin-left: auto; }
 .admin-header .user-name { color: var(--muted); font-size: .875rem; margin-right: 6px; }
@@ -173,7 +167,6 @@ input[type=color] { width: 64px; height: 40px; padding: 2px; border: 1px solid #
 .event-type-list li { margin-bottom: 4px; }
 .block > input[type=hidden] + h2, .block > input[type=hidden] + input[type=hidden] + h2 { margin-top: 0; }
 
-/* Vorlagen */
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 20px; }
 @media (max-width: 760px) { .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 480px) { .grid3 { grid-template-columns: 1fr; } }
@@ -190,14 +183,12 @@ details.field summary { cursor: pointer; font-weight: 600; margin-bottom: .5rem;
 .template-swatch span { position: absolute; left: 0; right: 0; top: 0; height: 22px; border-bottom: 1px solid rgba(0,0,0,.06); }
 .template-swatch i { width: 34px; height: 34px; border-radius: 50%; box-shadow: 0 0 0 2px #fff, 0 1px 3px rgba(0,0,0,.2); }
 
-/* Veranstaltungen */
 .event-image-preview { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
 .event-image-preview img { max-width: 260px; max-height: 160px; border-radius: var(--radius); border: 1px solid var(--line); object-fit: cover; }
 .occupancy { display: inline-block; min-width: 140px; }
 .occupancy .bar { display: block; height: 6px; background: var(--bg); border-radius: 99px; overflow: hidden; margin-top: 4px; }
 .occupancy .bar i { display: block; height: 100%; background: var(--accent); }
 
-/* Aktion: eigene Kalender-Adressen nur bei „Eigener Kalender nur für diese Aktion“ */
 .calendar-choice .choice { margin-bottom: 1rem; }
 .calendar-choice .choice-option .help { margin: .2rem 0 0; }
 .calendar-own { display: none; }

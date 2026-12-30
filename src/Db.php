@@ -1,7 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/** SQLite-Zugriff mit automatischer Migration. Datei: <data_dir>/planbar.sqlite (bis PlanBar 1: termine.sqlite) */
 final class Db
 {
     private static ?PDO $pdo = null;
@@ -15,11 +14,9 @@ final class Db
         if (!is_dir($dir) && !mkdir($dir, 0770, true) && !is_dir($dir)) {
             throw new RuntimeException("Datenverzeichnis $dir lässt sich nicht anlegen.");
         }
-        // Falls var/ versehentlich im Webroot landet
         if (!is_file($dir . '/.htaccess')) {
             @file_put_contents($dir . '/.htaccess', "Require all denied\n");
         }
-        // Datenbank aus PlanBar 1 übernehmen
         if (!is_file($dir . '/planbar.sqlite') && is_file($dir . '/termine.sqlite')) {
             rename($dir . '/termine.sqlite', $dir . '/planbar.sqlite');
         }
@@ -103,7 +100,6 @@ final class Db
         'warnung-grund' => 'warning-bg',
     ];
 
-    /** CSS of a template with the class and variable names used before version 9. */
     public static function renameLegacyCss(string $css): string
     {
         $css = preg_replace('/\\.vorlage-(\\d+)(?![\\w-])/', '.template-$1', $css);
@@ -140,17 +136,8 @@ final class Db
         }
     }
 
-    /**
-     * Version 8: Kalender-Adressen gehören in das Profil des Mitarbeiters (users.calendar_url/conflict_urls), nicht mehr
-     * in jede Aktion. event_types.calendar_mode: 'profile' = Kalender aus dem Profil, 'none' = kein Kalender,
-     * 'own' = eigener Kalender nur für diese Aktion (event_types.calendar_url/conflict_urls).
-     * Übernahme: Je Mitarbeiter wird der Kalender seiner zuletzt angelegten aktiven Aktion das Profil. Aktionen mit genau
-     * diesem Kalender nutzen danach das Profil, abweichende behalten ihren eigenen, Aktionen ohne Kalender bleiben ohne.
-     * bookings.calendar_url merkt sich, in welchen Kalender ein Termin eingetragen wurde (für das spätere Entfernen).
-     */
     private static function moveCalendarToUsers(PDO $pdo): void
     {
-        // Web und Worker starten nach einem Deploy gleichzeitig: nur einer stellt um
         $pdo->exec('BEGIN IMMEDIATE');
         try {
             if ((int) $pdo->query('PRAGMA user_version')->fetchColumn() < 8) {
@@ -184,7 +171,6 @@ final class Db
             }
             $pdo->prepare('UPDATE users SET calendar_url = ?, conflict_urls = ? WHERE id = ?')
                 ->execute([$c['calendar_url'], $c['conflict_urls'], $userId]);
-            // Aktionen, die bisher bewusst ohne Kalender liefen, bleiben ohne (sonst kämen ihre Termine jetzt in den Kalender)
             $pdo->prepare("UPDATE event_types SET calendar_mode = 'none' WHERE user_id = ? AND kind = 'appointment'
                 AND calendar_url = '' AND conflict_urls = ''")->execute([$userId]);
             $pdo->prepare("UPDATE event_types SET calendar_url = '', conflict_urls = '' WHERE user_id = ? AND kind = 'appointment'
@@ -196,11 +182,6 @@ final class Db
             SQL);
     }
 
-    /**
-     * Version 7: Online-Zahlung (Stripe) und Rechnungen (sevDesk) für Veranstaltungen, siehe docs/konzept-eventbuchung-stripe-sevdesk.md.
-     * Eine Anmeldung mit Zahlung hat bis zur Zahlung bookings.status = 'pending_payment' und danach 'confirmed';
-     * eine nicht bezahlte Reservierung wird 'expired'. Zahlung und Rechnungsstand stehen in payments (1:1 zur Buchung).
-     */
     private static function addPayments(PDO $pdo): void
     {
         $pdo->exec(<<<'SQL'
@@ -252,10 +233,6 @@ final class Db
             SQL);
     }
 
-    /**
-     * Version 6: Veranstaltungen. Eine Aktion der Art „event“ hat einen festen Termin, ein Platzkontingent und Inhalte
-     * für eine öffentliche Übersicht (Tabelle events). Eine Buchung (Anmeldung) kann mehrere Personen umfassen.
-     */
     private static function addEvents(PDO $pdo): void
     {
         $pdo->exec(<<<'SQL'
@@ -291,7 +268,6 @@ final class Db
             SQL);
     }
 
-    /** Neue Datenbank: Schema in der aktuellen Fassung (Version 5) und Beispiel-Vorlagen. */
     private static function createSchema(PDO $pdo): void
     {
         $pdo->exec(<<<'SQL'
@@ -391,11 +367,9 @@ final class Db
         $pdo->exec('PRAGMA user_version = 5');
     }
 
-    /** Alte Migrationen 1–4 (deutsches Schema), nur für Datenbanken aus Versionen vor PlanBar 2. */
     private static function migrateLegacy(PDO $pdo, int $version): void
     {
         if ($version < 2) {
-            // Mitarbeiter-Konten; jede Aktion gehört einem Mitarbeiter
             $pdo->exec(<<<'SQL'
                 CREATE TABLE IF NOT EXISTS nutzer (
                     id INTEGER PRIMARY KEY,
@@ -416,7 +390,6 @@ final class Db
                 SQL);
         }
         if ($version < 3) {
-            // Design-Vorlagen für die Buchungsseiten; jede Aktion kann eine wählen
             $pdo->exec(<<<'SQL'
                 CREATE TABLE IF NOT EXISTS vorlagen (
                     id INTEGER PRIMARY KEY,
@@ -436,8 +409,6 @@ final class Db
             $pdo->exec('PRAGMA user_version = 3');
         }
         if ($version < 4) {
-            // Anmeldename = E-Mail-Adresse. Konten ohne E-Mail oder mit bereits vergebener Adresse behalten
-            // ihren alten Benutzernamen, bis die Verwaltung eine E-Mail-Adresse einträgt.
             $pdo->exec("UPDATE nutzer SET email = lower(trim(email)) WHERE email <> ''");
             $taken = $pdo->prepare('SELECT 1 FROM nutzer WHERE benutzername = ? AND id <> ?');
             $rename = $pdo->prepare('UPDATE nutzer SET benutzername = ? WHERE id = ?');
@@ -451,10 +422,6 @@ final class Db
         }
     }
 
-    /**
-     * Version 5: deutsches Schema → englisches Schema. Benennt Tabellen, Spalten und Indizes um
-     * und übersetzt gespeicherte Werte (Status, Feldtypen, Einstellungen, Vorlagen).
-     */
     private static function migrateToEnglish(PDO $pdo): void
     {
         $tables = [
@@ -511,7 +478,6 @@ final class Db
             foreach ($settings as $old => $new) {
                 $st->execute([$new, $old]);
             }
-            // Vorlagen: Schlüssel im JSON und die Werte des Kopfstils
             $keys = ['beschreibung' => 'description', 'akzent' => 'accent', 'akzent2' => 'accent2', 'ueberschrift' => 'heading',
                 'grund' => 'background', 'flaeche' => 'surface', 'kopf_stil' => 'header_style', 'kopf_grund' => 'header_background',
                 'kopf_text' => 'header_text', 'schrift' => 'font', 'knopf_versal' => 'button_uppercase', 'zierleiste' => 'decor_bar', 'firma' => 'company'];

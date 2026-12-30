@@ -1,11 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/**
- * Gästeliste einer Veranstaltung als eigene, druckfertige Seite (A4 hoch). „Drucken / als PDF speichern“ nutzt den
- * Druckdialog des Browsers, deshalb braucht es keine PDF-Bibliothek. Nur bestätigte Anmeldungen, nach Name sortiert,
- * mit Spalte zum Abhaken am Einlass.
- */
 function guest_list_page(int $eventTypeId, int $userId): void
 {
     $eventType = Db::one("SELECT * FROM event_types WHERE id = ? AND user_id = ? AND kind = 'event'", [$eventTypeId, $userId]);

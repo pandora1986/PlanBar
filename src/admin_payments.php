@@ -1,11 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/*
- * Nutzerverwaltung → Einstellungen → Zahlung und Rechnung. Schlüssel werden verschlüsselt gespeichert und nie wieder angezeigt
- * (nur Art und letzte vier Zeichen). Ist ein Wert in der Server-Konfiguration gesetzt (PB_STRIPE_SECRET_KEY …), ist das Feld gesperrt.
- */
-
 function admin_payments_save(): void
 {
     if (!User::encryptionReady()) {
@@ -24,7 +19,7 @@ function admin_payments_save(): void
         }
         $value = trim((string) ($input[$name] ?? ''));
         if ($value === '') {
-            continue; // unverändert
+            continue;
         }
         $check = admin_payments_check($name, $value);
         if ($check[0] === 'error') {
@@ -44,7 +39,7 @@ function admin_payments_save(): void
     }
 }
 
-/** Prüft einen neuen Schlüssel mit einem lesenden Aufruf. @return array{0:string,1:string} [ok|warnung|fehler, Text] */
+/** @return array{0:string,1:string} */
 function admin_payments_check(string $name, string $value): array
 {
     try {

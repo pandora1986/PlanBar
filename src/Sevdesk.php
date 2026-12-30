@@ -5,12 +5,6 @@ final class SevdeskError extends RuntimeException
 {
 }
 
-/**
- * sevDesk-API für Rechnungen zu bezahlten Anmeldungen. Nur die Aufrufe in ALLOWED sind möglich.
- * Mit der API-Adresse „simulation“ antwortet eine Nachbildung (Tests, Staging): Sie speichert unter
- * <data_dir>/sevdesk-simulation.json und schickt die Rechnungs-Mail über den normalen Mailer.
- * Erprobt am echten Konto am 30.12.2026, siehe docs/konzept-eventbuchung-stripe-sevdesk.md.
- */
 final class Sevdesk
 {
     public const SIMULATION = 'simulation';
@@ -20,7 +14,6 @@ final class Sevdesk
         'POST /Invoice/Factory/saveInvoice', 'POST /Invoice/{id}/sendViaEmail', 'PUT /Invoice/{id}/bookAmount',
         'POST /Invoice/{id}/cancelInvoice', 'POST /CreditNote/{id}/sendViaEmail', 'PUT /CreditNote/{id}/bookAmount',
     ];
-    /** StaticCountry Deutschland */
     private const COUNTRY_GERMANY = 1;
     private const CATEGORY_CUSTOMER = 3;
 
@@ -34,7 +27,7 @@ final class Sevdesk
         return $this->apiUrl === self::SIMULATION;
     }
 
-    /** @return array<string,mixed> Antwort (objects) */
+    /** @return array<string,mixed> */
     public function call(string $method, string $path, array $query = [], ?array $json = null): mixed
     {
         $route = $method . ' ' . preg_replace('~/\d+(?=/|$)~', '/{id}', parse_url($path, PHP_URL_PATH));
@@ -50,7 +43,6 @@ final class Sevdesk
             $headers['Content-Type'] = 'application/json';
         }
         [$status, $response] = Http::request($method, $url, $headers, $json !== null ? json_encode($json, JSON_UNESCAPED_UNICODE) : null, 60);
-        // sevDesk liefert in Texten teils rohe Steuerzeichen, daher JSON_INVALID_UTF8_IGNORE und Bereinigung
         $data = json_decode(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', ' ', $response) ?? '', true, 512, JSON_INVALID_UTF8_IGNORE);
         if ($status >= 400 || !is_array($data)) {
             $message = is_array($data) ? (string) ($data['error']['message'] ?? 'unbekannter Fehler') : 'unerwartete Antwort';
@@ -59,28 +51,26 @@ final class Sevdesk
         return $data['objects'] ?? null;
     }
 
-    /** Name des Kontos, zur Kontrolle beim Hinterlegen des Tokens. */
     public function accountName(): string
     {
         $o = $this->call('GET', '/SevClient');
         return (string) ($o[0]['name'] ?? '');
     }
 
-    /** @return array<string,string> id => Name */
+    /** @return array<string,string> */
     public function options(string $what): array
     {
         $path = ['payment_method' => '/PaymentMethod', 'check_account' => '/CheckAccount', 'user' => '/SevUser'][$what];
         $list = [];
         foreach ((array) $this->call('GET', $path) as $o) {
             if ($what === 'check_account' && ($o['type'] ?? '') !== 'offline') {
-                continue; // Zahlungen ohne Banktransaktion buchen nur Offline-/Verrechnungskonten
+                continue;
             }
             $list[(string) $o['id']] = (string) ($o['name'] ?? $o['fullname'] ?? $o['username'] ?? $o['id']);
         }
         return $list;
     }
 
-    /** ID der Adresskategorie „Rechnungsanschrift“ (je Konto nachgeschlagen). */
     public function invoiceAddressCategory(): int
     {
         foreach ((array) $this->call('GET', '/Category', ['objectType' => 'ContactAddress']) as $c) {
@@ -91,7 +81,6 @@ final class Sevdesk
         throw new SevdeskError('sevDesk: Adresskategorie „Rechnungsanschrift“ nicht gefunden.');
     }
 
-    /** Legt einen Kunden mit Rechnungsanschrift und E-Mail an. @return string Kontakt-ID */
     public function createContact(array $c): string
     {
         $company = trim((string) $c['company']);
@@ -121,10 +110,6 @@ final class Sevdesk
         return $id;
     }
 
-    /**
-     * Inhalt der Rechnung (ohne API-Aufruf, für Tests): Leistungsdatum = Rechnungsdatum, Veranstaltungstag im Positionstext,
-     * Bruttopreise (showNet = 0). Zeilenumbrüche im Fußtext als <br>, sonst fallen sie im PDF weg.
-     */
     public static function invoicePayload(array $p): array
     {
         $date = local($p['invoice_date'])->format('Y-m-d');
@@ -158,7 +143,6 @@ final class Sevdesk
         ];
     }
 
-    /** @return string Rechnungs-ID (Entwurf) */
     public function createInvoice(array $payload): string
     {
         $o = $this->call('POST', '/Invoice/Factory/saveInvoice', [], $payload);
@@ -169,7 +153,6 @@ final class Sevdesk
         return $id;
     }
 
-    /** Versendet per Mail; erst dabei vergibt sevDesk die Nummer. @return string Rechnungsnummer */
     public function sendInvoice(string $id, string $to, string $subject, string $text): string
     {
         $o = $this->call('POST', "/Invoice/$id/sendViaEmail", [], ['toEmail' => $to, 'subject' => $subject, 'text' => $text, 'copy' => false]);
@@ -182,7 +165,7 @@ final class Sevdesk
             'checkAccount' => ['id' => (int) $checkAccount, 'objectName' => 'CheckAccount'], 'createFeed' => true]);
     }
 
-    /** Storno einer bezahlten Rechnung: sevDesk legt eine Gutschrift als Entwurf an. @return array{0:string,1:string} [ID, Nummer] */
+    /** @return array{0:string,1:string} */
     public function cancelInvoice(string $id): array
     {
         $o = $this->call('POST', "/Invoice/$id/cancelInvoice");
@@ -194,14 +177,12 @@ final class Sevdesk
         $this->call('POST', "/CreditNote/$id/sendViaEmail", [], ['toEmail' => $to, 'subject' => $subject, 'text' => $text, 'copy' => false]);
     }
 
-    /** Rückzahlung der Gutschrift: negativer Betrag, sonst bucht sevDesk einen zweiten Zahlungseingang. */
     public function bookCreditNote(string $id, float $amount, int $date, string $checkAccount): void
     {
         $this->call('PUT', "/CreditNote/$id/bookAmount", [], ['amount' => -abs($amount), 'date' => $date, 'type' => 'FULL_PAYMENT',
             'checkAccount' => ['id' => (int) $checkAccount, 'objectName' => 'CheckAccount'], 'createFeed' => true]);
     }
 
-    /** „Anna Maria Muster“ → ['Anna Maria', 'Muster'] */
     public static function splitName(string $name): array
     {
         $parts = preg_split('/\s+/', trim($name)) ?: [];
@@ -215,7 +196,6 @@ final class Sevdesk
     }
 }
 
-/** Nachbildung der benötigten sevDesk-Aufrufe, Zustand in <data_dir>/sevdesk-simulation.json. */
 final class SevdeskSimulation
 {
     public static function file(): string

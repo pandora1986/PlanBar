@@ -1,22 +1,17 @@
 <?php
 declare(strict_types=1);
 
-// Legt eine Beispiel-Aktion an (Staging/Test). Aufruf: php bin/demo.php [kalender-url]
-// Zeitfenster: die nächsten drei Werktage ab übermorgen, 08:00–17:00 Uhr.
-
 if (PHP_SAPI !== 'cli') {
     exit;
 }
 require __DIR__ . '/../src/bootstrap.php';
 
-// Demo-Mitarbeiter (ohne Passwort – in der Nutzerverwaltung „Passwort zurücksetzen“, um sich anzumelden)
 $user = User::byUsername('demo@example.invalid') ?? User::byUsername('demo');
 $userId = $user ? (int) $user['id'] : Db::insert('users', [
     'username' => 'demo@example.invalid', 'name' => 'Demo Mitarbeiter', 'email' => 'demo@example.invalid',
     'password_hash' => '', 'must_change_password' => 1, 'active' => 1, 'created' => time(),
 ]);
 
-// Kalender gehört ins Profil des Mitarbeiters
 if (($argv[1] ?? '') !== '' && (string) Db::value('SELECT calendar_url FROM users WHERE id = ?', [$userId]) === '') {
     Db::update('users', $userId, ['calendar_url' => $argv[1]]);
 }

@@ -1,12 +1,10 @@
 <?php
 declare(strict_types=1);
 
-/** Sitzungen für die Bereiche „planner“ (Mitarbeiter, /planer/) und „admin“ (Nutzerverwaltung, /admin/). */
 final class Auth
 {
     private const EXPIRY = 8 * 3600;
 
-    /** URL-Pfad je Bereich (öffentlich, bleibt deutsch: steht in Lesezeichen und in Nextcloud „Externe Seiten“). */
     private const PATHS = ['planner' => 'planer', 'admin' => 'admin'];
 
     public static function session(string $area): void
@@ -18,7 +16,6 @@ final class Auth
             'path' => (parse_url(base_url(), PHP_URL_PATH) ?: '') . '/' . self::PATHS[$area] . '/',
             'httponly' => true,
             'secure' => $https,
-            // In Nextcloud „Externe Seiten“ läuft die Seite in einem iframe einer anderen Domain
             'samesite' => $https ? 'None' : 'Lax',
         ]);
         session_start();
@@ -49,7 +46,6 @@ final class Auth
         redirect('./');
     }
 
-    /** Drosselung prüfen; liefert Fehlermeldung oder null. */
     public static function locked(): ?string
     {
         return throttle('login', 5, 900, false) ? null : 'Zu viele Fehlversuche. Bitte warten Sie 15 Minuten.';

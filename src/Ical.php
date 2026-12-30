@@ -1,7 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/** Minimaler iCalendar-Parser (VEVENT-Zeiten) und -Generator (RFC 5545). */
 final class Ical
 {
     private const WINDOWS_ZONES = [
@@ -13,7 +12,7 @@ final class Ical
         'UTC' => 'UTC',
     ];
 
-    /** @return list<string> entfaltete Zeilen */
+    /** @return list<string> */
     public static function rows(string $ics): array
     {
         $ics = str_replace(["\r\n", "\r"], "\n", $ics);
@@ -21,10 +20,9 @@ final class Ical
         return array_values(array_filter(explode("\n", $ics), fn ($line) => $line !== ''));
     }
 
-    /** @return array{0:string,1:array<string,string>,2:string}|null [Name, Parameter, Wert] */
+    /** @return array{0:string,1:array<string,string>,2:string}|null */
     public static function property(string $row): ?array
     {
-        // Kopf (Name;Parameter) und Wert am ersten Doppelpunkt außerhalb von Anführungszeichen trennen
         $parts = [];
         $current = '';
         $inQ = false;
@@ -62,10 +60,7 @@ final class Ical
         return [$name, $params, $value];
     }
 
-    /**
-     * Alle VEVENTs mit Zeitraum.
-     * @return list<array{uid:string,beginn:int,ende:int,ganztags:bool,transparent:bool,abgesagt:bool,titel:string}>
-     */
+    /** @return list<array{uid:string,start:int,end:int,all_day:bool,transparent:bool,cancelled:bool,title:string}> */
     public static function appointments(string $ics, DateTimeZone $defaults): array
     {
         $appointments = [];
@@ -132,7 +127,7 @@ final class Ical
         ];
     }
 
-    /** @return array{0:int,1:bool} [Zeitstempel, ganztägig] */
+    /** @return array{0:int,1:bool} */
     public static function parseTime(string $value, array $params, DateTimeZone $defaults): array
     {
         $value = trim($value);
@@ -163,7 +158,7 @@ final class Ical
         if (isset(self::WINDOWS_ZONES[$tzid])) {
             $tzid = self::WINDOWS_ZONES[$tzid];
         } elseif (preg_match('~([A-Z][A-Za-z_]+/[A-Z][A-Za-z_+-]+(?:/[A-Za-z_]+)?)$~', $tzid, $m)) {
-            $tzid = $m[1]; // z. B. /freeassociation.sourceforge.net/Europe/Berlin
+            $tzid = $m[1];
         }
         try {
             return new DateTimeZone($tzid);
@@ -172,7 +167,6 @@ final class Ical
         }
     }
 
-    /** ISO-8601-Dauer (P1DT2H30M) in Sekunden. */
     public static function duration(string $value): int
     {
         if (!preg_match('/^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/', trim($value), $m)) {
@@ -194,7 +188,6 @@ final class Ical
         return strtr($s, ['\\n' => "\n", '\\N' => "\n", '\\,' => ',', '\\;' => ';', '\\\\' => '\\']);
     }
 
-    /** Zeile nach 75 Oktetten falten, ohne UTF-8-Zeichen zu zerteilen. */
     public static function fold(string $row): string
     {
         if (strlen($row) <= 75) {
@@ -207,7 +200,7 @@ final class Ical
             if (strlen($current) + strlen($chars) > $limit) {
                 $parts[] = $current;
                 $current = '';
-                $limit = 74; // Folgezeilen beginnen mit einem Leerzeichen
+                $limit = 74;
             }
             $current .= $chars;
         }
@@ -220,10 +213,7 @@ final class Ical
         return gmdate('Ymd\THis\Z', $ts);
     }
 
-    /**
-     * VCALENDAR mit einem Termin (Zeiten in UTC).
-     * @param array{uid:string,beginn:int,ende:int,titel:string,beschreibung?:string,ort?:string,methode?:string,status?:string,sequenz?:int} $t
-     */
+    /** @param array{uid:string,start:int,end:int,title:string,description?:string,location?:string,method?:string,status?:string,sequence?:int} $t */
     public static function calendar(array $t): string
     {
         $line = [

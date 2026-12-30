@@ -1,5 +1,3 @@
-// Terminauswahl: Tag und Monat im Kalender ohne Neuladen umschalten.
-// Ohne JavaScript schicken dieselben Knöpfe das Formular ab und der Server zeigt den gewählten Tag.
 (function () {
   'use strict';
   var picker = document.querySelector('.slot-picker');
@@ -16,7 +14,6 @@
         shown = el;
       }
     });
-    // Fokus auf den gleichen Pfeil im neuen Monat, sonst geht er verloren
     if (shown && focus) {
       var target = shown.querySelector('button.month-nav.' + focus) || shown.querySelector('button.month-nav');
       if (target) {
@@ -34,7 +31,6 @@
       b.classList.toggle('selected', selected);
       b.setAttribute('aria-pressed', selected ? 'true' : 'false');
     });
-    // Auf dem Handy stehen die Zeiten unter dem Kalender
     if (narrow.matches) {
       picker.querySelector('.times').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
