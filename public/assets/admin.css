@@ -77,6 +77,17 @@ tr.zeile:has(.entfernen input:checked), .feldkarte:has(.entfernen input:checked)
 .feldkarte-fuss .sortierung { display: flex; align-items: center; gap: 6px; color: var(--gedimmt); font-weight: 400; }
 .feldkarte-fuss .sortierung input { width: 80px; padding: .3rem .4rem; }
 .feldkarte-fuss .entfernen { margin-left: auto; }
+.feld-griff {
+  display: inline-flex; align-items: center; gap: .35rem; padding: .3rem .7rem; border: 1px solid var(--linie); border-radius: 999px;
+  background: #fff; color: inherit; font: inherit; font-size: .85rem; cursor: grab; touch-action: none; user-select: none;
+}
+.feld-griff[hidden] { display: none; }
+.feld-griff span { font-size: 1.1rem; line-height: 1; }
+.feld-griff:hover, .feld-griff:focus-visible { border-color: var(--akzent); color: var(--akzent); }
+.feldkarte.zieht { opacity: .55; outline: 3px dashed var(--akzent); outline-offset: 2px; }
+body.sortiert-gerade, body.sortiert-gerade * { cursor: grabbing !important; user-select: none; }
+[data-sortier-hinweis]:empty { display: none; }
+.hinweis-achtung { color: var(--warnung); font-weight: 600; }
 
 .leiste {
   display: flex; gap: 10px; flex-wrap: wrap; padding: 14px 0; position: sticky; bottom: 0;

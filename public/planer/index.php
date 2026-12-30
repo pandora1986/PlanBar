@@ -349,9 +349,14 @@ function save_fields(int $id, array $fields): void
     Db::execute("DELETE FROM fields WHERE event_type_id = ? AND id NOT IN ($placeholder)", [$id]);
 }
 
-/** Eingabekarte für ein Feld. $withStep = false blendet „Abfrage“ aus (Veranstaltungen haben keine Terminauswahl). */
-function field_card(string $i, array $f, bool $withStep = true): string
+/**
+ * Eingabekarte für ein Feld. $withStep = false blendet „Abfrage“ aus (Veranstaltungen haben keine Terminauswahl).
+ * $inNoscript: Karte steht selbst in <noscript> (Ersatz ohne JavaScript), dann ohne inneres <noscript> – verschachtelt
+ * würde das äußere mit JavaScript zu früh enden.
+ */
+function field_card(string $i, array $f, bool $withStep = true, bool $inNoscript = false): string
 {
+    $order = '<label class="sortierung">Reihenfolge <input type="number" name="fe[' . $i . '][sort_order]" value="' . (int) ($f['sort_order'] ?? 0) . '" min="0" max="9999"></label>';
     $types = '';
     foreach (Fields::TYPES as $k => $l) {
         $types .= '<option value="' . $k . '"' . ($k === ($f['type'] ?? 'text') ? ' selected' : '') . '>' . e($l) . '</option>';
@@ -374,7 +379,12 @@ function field_card(string $i, array $f, bool $withStep = true): string
         . '<div class="feld"><label>Hinweis unter der Frage (optional)</label><input name="fe[' . $i . '][note]" value="' . e($f['note'] ?? '') . '"></div>'
         . '<div class="feldkarte-fuss">'
         . '<label class="schalter"><input type="checkbox" name="fe[' . $i . '][required]" value="1"' . (!empty($f['required']) ? ' checked' : '') . '> Pflichtfeld</label>'
-        . '<label class="sortierung">Reihenfolge <input type="number" name="fe[' . $i . '][sort_order]" value="' . (int) ($f['sort_order'] ?? 0) . '" min="0" max="9999"></label>'
+        // Mit JavaScript per Ziehen (Anfasser) bzw. Pfeiltasten sortiert, ohne JavaScript über die Zahl (gleicher Name, das Zahlenfeld kommt zuletzt und gilt)
+        . ($inNoscript ? $order
+            : '<button type="button" class="feld-griff" data-ziehen hidden title="Ziehen zum Verschieben (oder Pfeiltasten)" aria-label="Feld verschieben – mit Pfeiltasten nach oben oder unten">'
+            . '<span aria-hidden="true">⠿</span> Verschieben</button>'
+            . '<input type="hidden" name="fe[' . $i . '][sort_order]" value="' . (int) ($f['sort_order'] ?? 0) . '" data-position>'
+            . '<noscript>' . $order . '</noscript>')
         . '<label class="entfernen"><input type="checkbox" name="fe[' . $i . '][delete]" value="1"> entfernen</label>'
         . '</div></div>';
 }
@@ -382,14 +392,15 @@ function field_card(string $i, array $f, bool $withStep = true): string
 /** Abschnitt „Abgefragte Angaben“ mit allen Feldkarten. */
 function fields_block(array $fields, string $help, bool $withStep = true): string
 {
-    $html = '<section class="block"><h2>Abgefragte Angaben</h2><p class="hilfe">' . e($help) . '</p><div data-zeilen="felder">';
+    $html = '<section class="block"><h2>Abgefragte Angaben</h2><p class="hilfe">' . e($help) . '</p>'
+        . '<p class="hilfe" data-sortier-hinweis aria-live="polite"></p><div data-zeilen="felder" data-sortierbar>';
     $i = 0;
     foreach ($fields as $f) {
         $html .= field_card((string) $i++, $f, $withStep);
     }
     return $html . '</div><template id="vorlage-felder">' . field_card('__I__', ['required' => 1, 'step' => 'data'], $withStep) . '</template>'
         . '<button type="button" class="knopf klein" data-hinzufuegen="felder">+ Feld hinzufügen</button>'
-        . '<noscript>' . field_card((string) $i, ['required' => 1], $withStep) . '</noscript></section>';
+        . '<noscript>' . field_card((string) $i, ['required' => 1], $withStep, true) . '</noscript></section>';
 }
 
 /** Kopie einer eigenen Aktion (inaktiv, mit Zeitfenstern, Feldern und ggf. Veranstaltungsdaten als Entwurf). @return int neue ID */
