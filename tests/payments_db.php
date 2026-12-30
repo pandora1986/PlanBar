@@ -152,7 +152,7 @@ Db::execute("UPDATE bookings SET status = 'cancelled' WHERE id = ?", [(int) $b2[
 Payments::start(Db::one('SELECT * FROM bookings WHERE id = ?', [$b3]), $eventType, $event, $billing);
 Db::execute('UPDATE payments SET expires = ? WHERE booking_id = ?', [time() - 1000, $b3]);
 $count = Payments::work();
-check('Abgleich: Reservierung freigegeben', [Db::value('SELECT status FROM bookings WHERE id = ?', [$b3]), Payments::forBooking($b3)['status'], $count['abgeglichen']], ['expired', 'expired', 1]);
+check('Abgleich: Reservierung freigegeben', [Db::value('SELECT status FROM bookings WHERE id = ?', [$b3]), Payments::forBooking($b3)['status'], $count['reconciled']], ['expired', 'expired', 1]);
 
 // 6. Absage durch den Kunden innerhalb der Frist: volle Erstattung, Gutschrift mit negativer Rückbuchung
 Booking::cancel(Db::one('SELECT * FROM bookings WHERE id = ?', [(int) $b1['id']]), $eventType, false);
