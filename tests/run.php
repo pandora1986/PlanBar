@@ -154,6 +154,8 @@ foreach (['Montserrat-500.woff', 'Montserrat-600.woff', 'OpenSans-400.woff', 'Op
     check("Schriftdatei $font vorhanden", is_file(__DIR__ . "/../public/assets/fonts/$font"), true);
 }
 $sober = Templates::css(Templates::bundled()[1]);
+check('Vorlage mit Mulish: Schriftdatei und Überschriften 600', [str_contains(Templates::css(['font' => 'mulish'] + Templates::DEFAULTS), 'fonts/Mulish.woff2'),
+    str_contains(Templates::css(['font' => 'mulish'] + Templates::DEFAULTS), "h1,h2{font-weight:600}")], [true, true]);
 check('Vorlage Sachlich: Navy-Blau und Hanken Grotesk', str_contains($sober, '--accent:#1c3b8e') && str_contains($sober, 'fonts/HankenGrotesk.woff2'), true);
 check('Vorlage Sachlich: fette Überschriften', str_contains($sober, 'h1,h2{font-weight:700}'), true);
 

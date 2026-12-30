@@ -38,7 +38,7 @@ Terminplaner und Nutzerverwaltung lassen sich in andere Seiten einbetten, z. B. 
   - Löschen nur mit Übertragung der Aktionen an einen anderen Mitarbeiter.
   - Globale Einstellungen: Firmenname, Logo, Farbe, Kontakthinweis, Fußzeile, Impressum, Datenschutz, Systemstatus, Testmail, Mail-Protokoll. Vorgaben dafür lassen sich auch per Umgebungsvariable setzen (siehe *Konfiguration*).
 - **Design-Vorlagen** für die Buchungsseiten:
-  - Der Administrator legt unter *Vorlagen* beliebig viele Vorlagen an: Haupt- und Zweitfarbe, Text-, Überschriften- und Hintergrundfarben, Schrift (System, Montserrat + Open Sans, Hanken Grotesk, Georgia), Eckenrundung, Kopfbereich (schlicht oder farbiger Balken), Knöpfe in Großbuchstaben, Zierleiste, eigenes Logo und eigener Name im Kopf, dazu optional eigenes CSS.
+  - Der Administrator legt unter *Vorlagen* beliebig viele Vorlagen an: Haupt- und Zweitfarbe, Text-, Überschriften- und Hintergrundfarben, Schrift (System, Montserrat + Open Sans, Hanken Grotesk, Mulish, Georgia), Eckenrundung, Kopfbereich (schlicht oder farbiger Balken), Knöpfe in Großbuchstaben, Zierleiste, eigenes Logo und eigener Name im Kopf, dazu optional eigenes CSS.
   - Vorschau mit Beispielinhalt direkt aus der Bearbeitung, Duplizieren, Löschen (betroffene Aktionen fallen auf das Standard-Aussehen zurück).
   - Mitarbeiter wählen im Terminplaner je Aktion unter *Design der Buchungsseite* eine Vorlage. Ohne Vorlage gelten Farbe und Logo aus den globalen Einstellungen. Die Vorlage gilt auch für die Absageseite.
   - Mitgeliefert werden zwei Beispiel-Vorlagen als Ausgangspunkt für eigene Hausfarben: **Beispiel: Modern** (Montserrat, Kopfbalken, Zierleiste) und **Beispiel: Sachlich** (Hanken Grotesk, eckige Formen). Sie werden nur angelegt, wenn noch keine Vorlage existiert, und lassen sich frei ändern oder löschen.
@@ -340,4 +340,4 @@ Alter Ordner, Container und Volume bleiben unverändert. Zurück geht es mit `do
 ## Lizenz
 
 - PlanBar: [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). Wer die Software verändert und als Webdienst für andere betreibt, muss den geänderten Quellcode den Nutzern zugänglich machen.
-- Schriften unter `public/assets/fonts/`: SIL Open Font License 1.1 (Montserrat, Open Sans, Hanken Grotesk), Lizenztexte `OFL-*.txt` daneben.
+- Schriften unter `public/assets/fonts/`: SIL Open Font License 1.1 (Montserrat, Open Sans, Hanken Grotesk, Mulish), Lizenztexte `OFL-*.txt` daneben.
