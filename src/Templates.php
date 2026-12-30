@@ -7,6 +7,7 @@ final class Templates
         'system' => ['Systemschrift (wie bisher)', '', '', 0],
         'montserrat' => ['Montserrat + Open Sans (modern)', "'Open Sans', Arial, sans-serif", "'Montserrat', Arial, sans-serif", 500],
         'hanken' => ['Hanken Grotesk (sachlich)', "'Hanken Grotesk', Arial, sans-serif", "'Hanken Grotesk', Arial, sans-serif", 700],
+        'mulish' => ['Mulish (klar und rund)', "'Mulish', Arial, sans-serif", "'Mulish', Arial, sans-serif", 600],
         'serif' => ['Georgia (klassisch, mit Serifen)', 'Georgia, "Times New Roman", serif', 'Georgia, "Times New Roman", serif', 600],
     ];
 
@@ -132,6 +133,9 @@ final class Templates
         }
         if ($v['font'] === 'hanken') {
             $css .= "@font-face{font-family:'Hanken Grotesk';font-weight:100 900;font-display:swap;src:url(" . asset('fonts/HankenGrotesk.woff2') . ") format('woff2')}";
+        }
+        if ($v['font'] === 'mulish') {
+            $css .= "@font-face{font-family:'Mulish';font-weight:200 1000;font-display:swap;src:url(" . asset('fonts/Mulish.woff2') . ") format('woff2')}";
         }
         $css .= ':root{--accent:' . $v['accent'] . ';--accent2:' . $v['accent2'] . ';--text:' . $v['text'] . ';--heading:' . $v['heading']
             . ';--bg:' . $v['background'] . ';--surface:' . $v['surface'] . ';--radius:' . $v['radius'] . 'px;--radius-small:' . $small . 'px'
