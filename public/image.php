@@ -1,8 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/* Bilder der Veranstaltungen ausliefern: image.php?n=<name>. Die Dateien liegen außerhalb des Webroots in <data_dir>/images/. */
-
 require __DIR__ . '/../src/bootstrap.php';
 
 $path = Event::imagePath((string) ($_GET['n'] ?? ''));

@@ -1,7 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/** SQLite-Zugriff mit automatischer Migration. Datei: <data_dir>/planbar.sqlite (bis PlanBar 1: termine.sqlite) */
 final class Db
 {
     private static ?PDO $pdo = null;
@@ -15,11 +14,9 @@ final class Db
         if (!is_dir($dir) && !mkdir($dir, 0770, true) && !is_dir($dir)) {
             throw new RuntimeException("Datenverzeichnis $dir lässt sich nicht anlegen.");
         }
-        // Falls var/ versehentlich im Webroot landet
         if (!is_file($dir . '/.htaccess')) {
             @file_put_contents($dir . '/.htaccess', "Require all denied\n");
         }
-        // Datenbank aus PlanBar 1 übernehmen
         if (!is_file($dir . '/planbar.sqlite') && is_file($dir . '/termine.sqlite')) {
             rename($dir . '/termine.sqlite', $dir . '/planbar.sqlite');
         }
@@ -53,13 +50,138 @@ final class Db
         if ($version < 7) {
             self::addPayments($pdo);
         }
+        if ($version < 8) {
+            self::moveCalendarToUsers($pdo);
+        }
+        if ($version < 9) {
+            self::renameTemplateCss($pdo);
+        }
     }
 
-    /**
-     * Version 7: Online-Zahlung (Stripe) und Rechnungen (sevDesk) für Veranstaltungen, siehe docs/konzept-eventbuchung-stripe-sevdesk.md.
-     * Eine Anmeldung mit Zahlung hat bis zur Zahlung bookings.status = 'pending_payment' und danach 'confirmed';
-     * eine nicht bezahlte Reservierung wird 'expired'. Zahlung und Rechnungsstand stehen in payments (1:1 zur Buchung).
-     */
+    private const LEGACY_CSS_CLASSES = [
+        'abmelden' => 'logout', 'absage' => 'cancel-menu', 'abstand' => 'spaced', 'admin-inhalt' => 'admin-main',
+        'admin-kopf' => 'admin-header', 'aktionen' => 'actions', 'aktionen-kurz' => 'event-type-list', 'aktionen-zelle' => 'actions-cell',
+        'aktionsliste' => 'action-list', 'aktiv' => 'active', 'angaben' => 'answers', 'anmeldung' => 'login-form',
+        'ausgewaehlt' => 'selected', 'balken' => 'bar', 'bedienung' => 'controls', 'belegung' => 'occupancy', 'breit2' => 'span2',
+        'breit3' => 'span3', 'buchung' => 'booking', 'buchungen' => 'bookings', 'datum' => 'date', 'eingabe' => 'setting-input',
+        'einheit' => 'unit', 'einleitung' => 'intro', 'einstellungen-liste' => 'settings-list', 'einstellzeile' => 'setting-row',
+        'einzel' => 'single', 'entfernen' => 'remove', 'erfolg-symbol' => 'success-icon', 'erklaerung' => 'explanation',
+        'erledigt' => 'done', 'fehler' => 'error', 'feld' => 'field', 'feld-fehler' => 'field-error', 'feld-griff' => 'drag-handle',
+        'feld-hinweis' => 'field-hint', 'feld-hinweistext' => 'field-notice', 'feld-reihe' => 'field-row', 'feldkarte' => 'field-card',
+        'feldkarte-fuss' => 'field-card-footer', 'firma' => 'company', 'frei' => 'free', 'fuss' => 'footer', 'gaesteliste' => 'guest-list',
+        'gedimmt' => 'muted', 'gefahr' => 'danger', 'gefahrzone' => 'danger-zone', 'gewaehlt' => 'chosen', 'haken' => 'check',
+        'hat-fehler' => 'has-error', 'hilfe' => 'help', 'hinweis-achtung' => 'hint-warning', 'kalender' => 'calendar',
+        'kalender-eigen' => 'calendar-own', 'kalender-wahl' => 'calendar-choice', 'karte' => 'card', 'kasten' => 'box', 'klein' => 'small',
+        'knopf' => 'btn', 'knopfgruppe' => 'btn-group', 'kopf' => 'header', 'leer' => 'empty', 'leer-block' => 'empty-block',
+        'legende' => 'legend', 'leiste' => 'toolbar', 'leiste-einfach' => 'button-row', 'link-klein' => 'link-small', 'links' => 'left',
+        'liste' => 'list', 'mail-kopf' => 'mail-header', 'mailliste' => 'mail-list', 'marke' => 'brand', 'marke-grau' => 'badge-grey',
+        'marke-gruen' => 'badge-green', 'marke-rot' => 'badge-red', 'meldung' => 'alert', 'mit-einheit' => 'with-unit',
+        'mit-praefix' => 'with-prefix', 'monat' => 'month', 'monat-kopf' => 'month-header', 'monat-name' => 'month-name',
+        'monat-nav' => 'month-nav', 'monat-tabelle' => 'month-table', 'muster' => 'swatch', 'nr' => 'num', 'pflicht' => 'required',
+        'primaer' => 'primary', 'rahmen' => 'wrap', 'raster2' => 'grid2', 'raster3' => 'grid3', 'raster4' => 'grid4',
+        'schalter' => 'toggle', 'schmal' => 'narrow', 'schritte' => 'steps', 'sortiert-gerade' => 'sorting', 'sortierung' => 'sort-order',
+        'standard-knopf' => 'default-btn', 'storniert' => 'cancelled', 'summe' => 'total', 'tabelle-scroll' => 'table-scroll',
+        'tag-knopf' => 'day-btn', 'tag-leer' => 'day-empty', 'tagesliste' => 'day-list', 'tagzeile' => 'day-row',
+        'terminwahl' => 'slot-picker', 'titelzeile' => 'title-row', 'uebersicht' => 'summary', 'ueberzeile' => 'overline',
+        'va-ablauf' => 'event-agenda', 'va-bild' => 'event-image', 'va-bildvorschau' => 'event-image-preview',
+        'va-fakten' => 'event-facts', 'va-referenten' => 'event-speakers', 'va-untertitel' => 'event-subtitle', 'vor' => 'next',
+        'vorlage' => 'template', 'vorlage-karte' => 'template-card', 'vorlage-muster' => 'template-swatch',
+        'vorlage-text' => 'template-text', 'vorlagen-liste' => 'template-list', 'vorschau' => 'preview', 'wahl' => 'choice',
+        'wahl-option' => 'choice-option', 'warnung' => 'warning', 'wer' => 'user-name', 'wochenende' => 'weekend',
+        'wochentage' => 'weekdays', 'zahl' => 'number', 'zeile' => 'row', 'zeit' => 'time', 'zeiten' => 'times',
+        'zeiten-tag' => 'times-day', 'zeitfenster' => 'time-windows', 'zieht' => 'dragging', 'zugangsdaten' => 'credentials',
+        'zuordnen' => 'assign', 'zurueck' => 'prev',
+    ];
+
+    private const LEGACY_CSS_VARIABLES = [
+        'akzent' => 'accent', 'akzent2' => 'accent2', 'fehler' => 'error', 'fehler-grund' => 'error-bg', 'flaeche' => 'surface',
+        'gedimmt' => 'muted', 'grau' => 'grey', 'grund' => 'bg', 'kopf-grund' => 'header-bg', 'kopf-text' => 'header-text',
+        'linie' => 'line', 'ok-grund' => 'ok-bg', 'radius-klein' => 'radius-small', 'ueberschrift' => 'heading', 'warnung' => 'warning',
+        'warnung-grund' => 'warning-bg',
+    ];
+
+    public static function renameLegacyCss(string $css): string
+    {
+        $css = preg_replace('/\\.vorlage-(\\d+)(?![\\w-])/', '.template-$1', $css);
+        $names = self::LEGACY_CSS_CLASSES;
+        uksort($names, fn ($a, $b) => strlen($b) <=> strlen($a));
+        foreach ($names as $old => $new) {
+            $css = preg_replace('/\\.' . preg_quote($old, '/') . '(?![\\w-])/', '.' . $new, $css);
+        }
+        foreach (self::LEGACY_CSS_VARIABLES as $old => $new) {
+            $css = preg_replace('/--' . preg_quote($old, '/') . '(?![\\w-])/', '--' . $new, $css);
+        }
+        return $css;
+    }
+
+    private static function renameTemplateCss(PDO $pdo): void
+    {
+        $pdo->exec('BEGIN IMMEDIATE');
+        try {
+            if ((int) $pdo->query('PRAGMA user_version')->fetchColumn() < 9) {
+                $update = $pdo->prepare('UPDATE templates SET data = ? WHERE id = ?');
+                foreach ($pdo->query('SELECT id, data FROM templates')->fetchAll(PDO::FETCH_ASSOC) as $t) {
+                    $data = json_decode((string) $t['data'], true);
+                    if (is_array($data) && isset($data['css']) && is_string($data['css'])) {
+                        $data['css'] = self::renameLegacyCss($data['css']);
+                        $update->execute([json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $t['id']]);
+                    }
+                }
+                $pdo->exec('PRAGMA user_version = 9');
+            }
+            $pdo->exec('COMMIT');
+        } catch (Throwable $e) {
+            $pdo->exec('ROLLBACK');
+            throw $e;
+        }
+    }
+
+    private static function moveCalendarToUsers(PDO $pdo): void
+    {
+        $pdo->exec('BEGIN IMMEDIATE');
+        try {
+            if ((int) $pdo->query('PRAGMA user_version')->fetchColumn() < 8) {
+                self::moveCalendarSteps($pdo);
+            }
+            $pdo->exec('COMMIT');
+        } catch (Throwable $e) {
+            $pdo->exec('ROLLBACK');
+            throw $e;
+        }
+    }
+
+    private static function moveCalendarSteps(PDO $pdo): void
+    {
+        $pdo->exec(<<<'SQL'
+            ALTER TABLE users ADD COLUMN calendar_url TEXT NOT NULL DEFAULT '';
+            ALTER TABLE users ADD COLUMN conflict_urls TEXT NOT NULL DEFAULT '';
+            ALTER TABLE event_types ADD COLUMN calendar_mode TEXT NOT NULL DEFAULT 'profile';
+            ALTER TABLE bookings ADD COLUMN calendar_url TEXT NOT NULL DEFAULT '';
+            UPDATE bookings SET calendar_url = COALESCE((SELECT a.calendar_url FROM event_types a WHERE a.id = bookings.event_type_id), '')
+                WHERE calendar_status <> 'off';
+            UPDATE event_types SET calendar_mode = 'none' WHERE kind <> 'appointment';
+            SQL);
+        $source = $pdo->prepare("SELECT calendar_url, conflict_urls FROM event_types
+            WHERE user_id = ? AND kind = 'appointment' AND calendar_url <> '' ORDER BY active DESC, id DESC LIMIT 1");
+        foreach ($pdo->query('SELECT id FROM users')->fetchAll(PDO::FETCH_COLUMN) as $userId) {
+            $source->execute([$userId]);
+            $c = $source->fetch(PDO::FETCH_ASSOC);
+            if (!$c) {
+                continue;
+            }
+            $pdo->prepare('UPDATE users SET calendar_url = ?, conflict_urls = ? WHERE id = ?')
+                ->execute([$c['calendar_url'], $c['conflict_urls'], $userId]);
+            $pdo->prepare("UPDATE event_types SET calendar_mode = 'none' WHERE user_id = ? AND kind = 'appointment'
+                AND calendar_url = '' AND conflict_urls = ''")->execute([$userId]);
+            $pdo->prepare("UPDATE event_types SET calendar_url = '', conflict_urls = '' WHERE user_id = ? AND kind = 'appointment'
+                AND calendar_url = ? AND conflict_urls = ?")->execute([$userId, $c['calendar_url'], $c['conflict_urls']]);
+        }
+        $pdo->exec(<<<'SQL'
+            UPDATE event_types SET calendar_mode = 'own' WHERE kind = 'appointment' AND (calendar_url <> '' OR conflict_urls <> '');
+            PRAGMA user_version = 8;
+            SQL);
+    }
+
     private static function addPayments(PDO $pdo): void
     {
         $pdo->exec(<<<'SQL'
@@ -111,10 +233,6 @@ final class Db
             SQL);
     }
 
-    /**
-     * Version 6: Veranstaltungen. Eine Aktion der Art „event“ hat einen festen Termin, ein Platzkontingent und Inhalte
-     * für eine öffentliche Übersicht (Tabelle events). Eine Buchung (Anmeldung) kann mehrere Personen umfassen.
-     */
     private static function addEvents(PDO $pdo): void
     {
         $pdo->exec(<<<'SQL'
@@ -150,7 +268,6 @@ final class Db
             SQL);
     }
 
-    /** Neue Datenbank: Schema in der aktuellen Fassung (Version 5) und Beispiel-Vorlagen. */
     private static function createSchema(PDO $pdo): void
     {
         $pdo->exec(<<<'SQL'
@@ -244,17 +361,15 @@ final class Db
             SQL);
         $st = $pdo->prepare('INSERT INTO templates (name, data, created) VALUES (?, ?, ?)');
         foreach (Templates::bundled() as $v) {
-            $z = Templates::toRow($v);
-            $st->execute([$z['name'], $z['data'], time()]);
+            $row = Templates::toRow($v);
+            $st->execute([$row['name'], $row['data'], time()]);
         }
         $pdo->exec('PRAGMA user_version = 5');
     }
 
-    /** Alte Migrationen 1–4 (deutsches Schema), nur für Datenbanken aus Versionen vor PlanBar 2. */
     private static function migrateLegacy(PDO $pdo, int $version): void
     {
         if ($version < 2) {
-            // Mitarbeiter-Konten; jede Aktion gehört einem Mitarbeiter
             $pdo->exec(<<<'SQL'
                 CREATE TABLE IF NOT EXISTS nutzer (
                     id INTEGER PRIMARY KEY,
@@ -275,7 +390,6 @@ final class Db
                 SQL);
         }
         if ($version < 3) {
-            // Design-Vorlagen für die Buchungsseiten; jede Aktion kann eine wählen
             $pdo->exec(<<<'SQL'
                 CREATE TABLE IF NOT EXISTS vorlagen (
                     id INTEGER PRIMARY KEY,
@@ -288,35 +402,29 @@ final class Db
             if ((int) $pdo->query('SELECT COUNT(*) FROM vorlagen')->fetchColumn() === 0) {
                 $st = $pdo->prepare('INSERT INTO vorlagen (name, daten, erstellt) VALUES (?, ?, ?)');
                 foreach (Templates::bundled() as $v) {
-                    $z = Templates::toRow($v);
-                    $st->execute([$z['name'], $z['data'], time()]);
+                    $row = Templates::toRow($v);
+                    $st->execute([$row['name'], $row['data'], time()]);
                 }
             }
             $pdo->exec('PRAGMA user_version = 3');
         }
         if ($version < 4) {
-            // Anmeldename = E-Mail-Adresse. Konten ohne E-Mail oder mit bereits vergebener Adresse behalten
-            // ihren alten Benutzernamen, bis die Verwaltung eine E-Mail-Adresse einträgt.
             $pdo->exec("UPDATE nutzer SET email = lower(trim(email)) WHERE email <> ''");
-            $belegt = $pdo->prepare('SELECT 1 FROM nutzer WHERE benutzername = ? AND id <> ?');
-            $setzen = $pdo->prepare('UPDATE nutzer SET benutzername = ? WHERE id = ?');
-            foreach ($pdo->query("SELECT id, email FROM nutzer WHERE email <> '' AND benutzername <> email ORDER BY id")->fetchAll() as $z) {
-                $belegt->execute([$z['email'], $z['id']]);
-                if (!$belegt->fetchColumn()) {
-                    $setzen->execute([$z['email'], $z['id']]);
+            $taken = $pdo->prepare('SELECT 1 FROM nutzer WHERE benutzername = ? AND id <> ?');
+            $rename = $pdo->prepare('UPDATE nutzer SET benutzername = ? WHERE id = ?');
+            foreach ($pdo->query("SELECT id, email FROM nutzer WHERE email <> '' AND benutzername <> email ORDER BY id")->fetchAll() as $row) {
+                $taken->execute([$row['email'], $row['id']]);
+                if (!$taken->fetchColumn()) {
+                    $rename->execute([$row['email'], $row['id']]);
                 }
             }
             $pdo->exec('PRAGMA user_version = 4');
         }
     }
 
-    /**
-     * Version 5: deutsches Schema → englisches Schema. Benennt Tabellen, Spalten und Indizes um
-     * und übersetzt gespeicherte Werte (Status, Feldtypen, Einstellungen, Vorlagen).
-     */
     private static function migrateToEnglish(PDO $pdo): void
     {
-        $tabellen = [
+        $tables = [
             'einstellungen' => ['settings', ['schluessel' => 'name', 'wert' => 'value']],
             'nutzer' => ['users', ['benutzername' => 'username', 'passwort_hash' => 'password_hash', 'passwort_aendern' => 'must_change_password',
                 'aktiv' => 'active', 'caldav_benutzer' => 'caldav_user', 'caldav_passwort' => 'caldav_password', 'erstellt' => 'created',
@@ -339,10 +447,10 @@ final class Db
             foreach (['buchungen_zeit', 'drossel_idx', 'aktionen_nutzer'] as $index) {
                 $pdo->exec("DROP INDEX IF EXISTS $index");
             }
-            foreach ($tabellen as $alt => [$neu, $spalten]) {
-                $pdo->exec("ALTER TABLE $alt RENAME TO $neu");
-                foreach ($spalten as $von => $nach) {
-                    $pdo->exec("ALTER TABLE $neu RENAME COLUMN $von TO $nach");
+            foreach ($tables as $old => [$new, $columns]) {
+                $pdo->exec("ALTER TABLE $old RENAME TO $new");
+                foreach ($columns as $from => $to) {
+                    $pdo->exec("ALTER TABLE $new RENAME COLUMN $from TO $to");
                 }
             }
             $pdo->exec(<<<'SQL'
@@ -359,35 +467,34 @@ final class Db
                 UPDATE fields SET step = 'questions' WHERE step = 'fragen';
                 UPDATE fields SET step = 'data' WHERE step = 'daten';
                 SQL);
-            $typen = ['zahl' => 'number', 'datum' => 'date', 'auswahl' => 'select', 'optionen' => 'options', 'mehrfach' => 'multiple', 'hinweis' => 'note'];
+            $types = ['zahl' => 'number', 'datum' => 'date', 'auswahl' => 'select', 'optionen' => 'options', 'mehrfach' => 'multiple', 'hinweis' => 'note'];
             $st = $pdo->prepare('UPDATE fields SET type = ? WHERE type = ?');
-            foreach ($typen as $alt => $neu) {
-                $st->execute([$neu, $alt]);
+            foreach ($types as $old => $new) {
+                $st->execute([$new, $old]);
             }
-            $einstellungen = ['firma' => 'company', 'farbe' => 'color', 'kontakt_hinweis' => 'contact_note', 'fusszeile' => 'footer',
+            $settings = ['firma' => 'company', 'farbe' => 'color', 'kontakt_hinweis' => 'contact_note', 'fusszeile' => 'footer',
                 'impressum_url' => 'imprint_url', 'datenschutz_url' => 'privacy_url', 'uebersicht' => 'overview', 'einbetten_erlaubt' => 'embed_allowed'];
             $st = $pdo->prepare('UPDATE settings SET name = ? WHERE name = ?');
-            foreach ($einstellungen as $alt => $neu) {
-                $st->execute([$neu, $alt]);
+            foreach ($settings as $old => $new) {
+                $st->execute([$new, $old]);
             }
-            // Vorlagen: Schlüssel im JSON und die Werte des Kopfstils
-            $schluessel = ['beschreibung' => 'description', 'akzent' => 'accent', 'akzent2' => 'accent2', 'ueberschrift' => 'heading',
+            $keys = ['beschreibung' => 'description', 'akzent' => 'accent', 'akzent2' => 'accent2', 'ueberschrift' => 'heading',
                 'grund' => 'background', 'flaeche' => 'surface', 'kopf_stil' => 'header_style', 'kopf_grund' => 'header_background',
                 'kopf_text' => 'header_text', 'schrift' => 'font', 'knopf_versal' => 'button_uppercase', 'zierleiste' => 'decor_bar', 'firma' => 'company'];
             $st = $pdo->prepare('UPDATE templates SET data = ? WHERE id = ?');
-            foreach ($pdo->query('SELECT id, data FROM templates')->fetchAll() as $z) {
-                $daten = json_decode((string) $z['data'], true);
-                if (!is_array($daten)) {
+            foreach ($pdo->query('SELECT id, data FROM templates')->fetchAll() as $row) {
+                $data = json_decode((string) $row['data'], true);
+                if (!is_array($data)) {
                     continue;
                 }
-                $neu = [];
-                foreach ($daten as $k => $w) {
-                    $neu[$schluessel[$k] ?? $k] = $w;
+                $new = [];
+                foreach ($data as $k => $w) {
+                    $new[$keys[$k] ?? $k] = $w;
                 }
-                if (isset($neu['header_style'])) {
-                    $neu['header_style'] = ['schlicht' => 'plain', 'balken' => 'bar'][$neu['header_style']] ?? $neu['header_style'];
+                if (isset($new['header_style'])) {
+                    $new['header_style'] = ['schlicht' => 'plain', 'balken' => 'bar'][$new['header_style']] ?? $new['header_style'];
                 }
-                $st->execute([json_encode($neu, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $z['id']]);
+                $st->execute([json_encode($new, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $row['id']]);
             }
             $pdo->exec('PRAGMA user_version = 5');
             $pdo->exec('COMMIT');
@@ -408,16 +515,16 @@ final class Db
     {
         $st = self::pdo()->prepare($sql);
         $st->execute($p);
-        $z = $st->fetch();
-        return $z === false ? null : $z;
+        $row = $st->fetch();
+        return $row === false ? null : $row;
     }
 
     public static function value(string $sql, array $p = []): mixed
     {
         $st = self::pdo()->prepare($sql);
         $st->execute($p);
-        $w = $st->fetchColumn();
-        return $w === false ? null : $w;
+        $value = $st->fetchColumn();
+        return $value === false ? null : $value;
     }
 
     public static function execute(string $sql, array $p = []): int

@@ -1,25 +1,22 @@
 #!/usr/bin/env bash
-# Deploy von PlanBar als Docker-Container auf den Hetzner-VPS.
-#
-# Läuft auf einem Rechner mit SSH-Schlüssel für den VPS und einem Checkout dieses Repos.
-# Einstellungen: deploy/hetzner.sh (Vorlage: deploy/hetzner.example.sh).
-#
-#   deploy/hetzner-deploy.sh setup           Verzeichnis anlegen, .env-Vorlage mit Schlüssel hochladen, Proxy-Netz prüfen
-#   deploy/hetzner-deploy.sh                 Stand aus DEPLOY_REF (Standard origin/main) ausliefern
-#   deploy/hetzner-deploy.sh rollback        vorherigen Stand wiederherstellen
-#   deploy/hetzner-deploy.sh restart         Container neu erstellen, z. B. nach Änderungen an der .env
-#   deploy/hetzner-deploy.sh admin-password  Admin-Passwort setzen (Hash in die .env, Neustart, Prüfung)
-#   deploy/hetzner-deploy.sh status          Container, Revision und Health anzeigen
-#   deploy/hetzner-deploy.sh migrate-v1 [alter Ordner]
-#                                            Einmalig: Umzug einer Installation aus PlanBar 1 (Container „terminbuchung“,
-#                                            Standard /root/terminbuchung) nach VPS_DIR. Sichert die Datenbank, stoppt den
-#                                            alten Container, kopiert das Daten-Volume und übersetzt die .env (TB_… → PB_…).
-#                                            Alter Ordner, Container und Volume bleiben als Rückweg erhalten.
-#
-# Vor jedem Deploy wird die SQLite-Datenbank nach <VPS_DIR>/backups/ gesichert (14 Stück bleiben).
-# Die .env (Einstellungen, Zugangsdaten) und das Daten-Volume werden vom Deploy nie angefasst.
-
 set -euo pipefail
+
+usage() {
+    cat <<'TEXT'
+Deploy von PlanBar als Docker-Container auf einen VPS (Einstellungen: deploy/hetzner.sh, Vorlage deploy/hetzner.example.sh)
+
+  deploy/hetzner-deploy.sh setup            Verzeichnis anlegen, .env-Vorlage mit Schlüssel hochladen, Proxy-Netz prüfen
+  deploy/hetzner-deploy.sh                  Stand aus DEPLOY_REF (Standard origin/main) ausliefern, vorher Datenbank sichern
+  deploy/hetzner-deploy.sh rollback         vorherigen Stand wiederherstellen (Datenbank bleibt, wie sie ist)
+  deploy/hetzner-deploy.sh restart          Container neu erstellen, z. B. nach Änderungen an der .env
+  deploy/hetzner-deploy.sh admin-password   Admin-Passwort setzen (Hash in die .env, Neustart, Prüfung)
+  deploy/hetzner-deploy.sh status           Container, Revision und Health anzeigen
+  deploy/hetzner-deploy.sh migrate-v1 [alter Ordner]
+                                            einmalig: Umzug einer Installation aus PlanBar 1 (Standard /root/terminbuchung)
+TEXT
+}
+
+case "${1:-}" in help|-h|--help) usage; exit 0 ;; esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -43,7 +40,6 @@ confirm() {
     case "$answer" in j|J|ja|Ja) ;; *) echo "Abgebrochen."; exit 1 ;; esac
 }
 
-# Gemeinsame Hilfen auf dem VPS ($1 = Zielverzeichnis)
 REMOTE_HEAD='
 set -euo pipefail
 DIR="$1"; shift
@@ -81,7 +77,6 @@ else
 fi
 REMOTE
     if ! ssh -o BatchMode=yes "$VPS_SSH" test -e "$VPS_DIR/.env"; then
-        # Vorlage hochladen und den Schlüssel gleich auf dem VPS erzeugen (verlässt den Server nicht)
         git -C "$REPO_DIR" show "$DEPLOY_REF:deploy/env.example" | ssh -o BatchMode=yes "$VPS_SSH" \
             "umask 077; cat > '$VPS_DIR/.env' && sed -i \"s|^PB_SECRET_KEY=\$|PB_SECRET_KEY=\$(openssl rand -base64 32)|\" '$VPS_DIR/.env'"
         echo
@@ -149,7 +144,6 @@ REMOTE
     ;;
 
 admin-password)
-    # Passwort zweimal verdeckt abfragen; es geht nur über die SSH-Verbindung (stdin), nie über eine Befehlszeile.
     IFS= read -r -s -p "Neues Admin-Passwort: " pw1; echo
     IFS= read -r -s -p "Noch einmal: " pw2; echo
     [ "$pw1" = "$pw2" ] || { echo "Die beiden Eingaben stimmen nicht überein. Nichts geändert." >&2; exit 1; }
@@ -157,7 +151,6 @@ admin-password)
     hash=$(printf '%s' "$pw1" | ssh -o BatchMode=yes "$VPS_SSH" \
         "docker exec -i planbar php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_DEFAULT);'")
     case "$hash" in '$2y$'*) ;; *) echo "Hash konnte nicht erzeugt werden (läuft der Container?). Nichts geändert." >&2; exit 1 ;; esac
-    # Hash per stdin übergeben, damit die $-Zeichen nirgends von einer Shell ersetzt werden
     printf '%s\n' "$hash" | ssh -o BatchMode=yes "$VPS_SSH" "cd '$VPS_DIR' && IFS= read -r h && [ \${#h} -eq 60 ] && \
         if grep -q '^PB_ADMIN_PASSWORD_HASH=' .env; then sed -i \"s|^PB_ADMIN_PASSWORD_HASH=.*|PB_ADMIN_PASSWORD_HASH='\$h'|\" .env; \
         else printf \"PB_ADMIN_PASSWORD_HASH='%s'\\n\" \"\$h\" >> .env; fi"
@@ -197,7 +190,6 @@ DIR="$1"; OLD="$2"
 [ ! -e "$DIR/.env" ] || { echo "$DIR/.env gibt es schon. Umzug abgebrochen, nichts geändert." >&2; exit 1; }
 docker volume inspect terminbuchung-daten >/dev/null
 
-# 1. Datenbank sichern, solange der alte Container läuft
 mkdir -p "$DIR/backups"
 if docker ps -q -f name=^terminbuchung$ | grep -q .; then
     file="termine-umzug-$(date +%Y%m%d-%H%M%S).sqlite"
@@ -208,15 +200,12 @@ if docker ps -q -f name=^terminbuchung$ | grep -q .; then
 fi
 cp -a "$OLD"/backups/. "$DIR/backups/" 2>/dev/null || true
 
-# 2. Alten Container stoppen (bleibt erhalten, startet wegen unless-stopped nicht von selbst)
 docker stop terminbuchung >/dev/null 2>&1 || true
 
-# 3. Daten-Volume kopieren; das alte bleibt unverändert
 docker volume create planbar-data >/dev/null
 docker run --rm --entrypoint sh -v terminbuchung-daten:/from:ro -v planbar-data:/to terminbuchung:latest \
     -c 'cp -a /from/. /to/ && ls -l /to'
 
-# 4. .env übersetzen (nur Namen, Werte bleiben)
 umask 077
 sed -E \
     -e 's/^TB_BASIS_URL=/PB_BASE_URL=/' -e 's/^TB_VERTRAUTE_HOSTS=/PB_TRUSTED_HOSTS=/' -e 's/^TB_ZEITZONE=/PB_TIMEZONE=/' \
@@ -243,7 +232,8 @@ REMOTE
     ;;
 
 *)
-    echo "Unbekannter Befehl: $command (setup | deploy | rollback | restart | admin-password | status | migrate-v1)" >&2
+    echo "Unbekannter Befehl: $command" >&2
+    usage >&2
     exit 1
     ;;
 esac

@@ -5,20 +5,11 @@ final class RegistrationNotPossible extends RuntimeException
 {
 }
 
-/**
- * Veranstaltungen: Aktionen der Art „event“ mit festem Termin, Platzkontingent und Inhalten
- * (Bild, Ablauf, Referenten, Ort, Preis). Eine Anmeldung ist eine Buchung mit „persons“ ≥ 1.
- * Kalender (CalDAV) werden für Veranstaltungen nicht abgefragt und nicht beschrieben. Veröffentlichte
- * Veranstaltungen belegen aber die Zeit in den Terminaktionen derselben Person (wie Buchungen, siehe
- * Booking::freeSlots und block_other_event_types).
- */
 final class Event
 {
     public const STATUS = ['draft' => 'Entwurf', 'published' => 'Veröffentlicht', 'cancelled' => 'Abgesagt'];
     public const CATEGORIES = ['Seminar', 'Infoabend', 'Workshop', 'Vortrag', 'Führung', 'Sonstiges'];
-    /** Bildupload: höchstens so groß wie upload_max_filesize in deploy/php.ini */
     public const MAX_IMAGE = 4 * 1024 * 1024;
-    /** Version der öffentlichen Liste (api/events.php); bei inkompatiblen Änderungen erhöhen */
     public const API_VERSION = 1;
     private const IMAGE_TYPES = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_WEBP => 'webp'];
     private const IMAGE_PATTERN = '/^ev-\d+-[a-f0-9]{12}\.(jpg|png|webp)$/';
@@ -28,10 +19,8 @@ final class Event
         return Db::one('SELECT * FROM events WHERE event_type_id = ?', [$eventTypeId]);
     }
 
-    /** Diese Anmeldungen belegen Plätze: bestätigte und solche, deren Online-Zahlung noch läuft. */
     public const SEAT_STATUSES = "('confirmed', 'pending_payment')";
 
-    /** Belegte Plätze = Personen aller bestätigten oder in Zahlung befindlichen Anmeldungen. */
     public static function taken(int $eventTypeId): int
     {
         return (int) Db::value('SELECT COALESCE(SUM(persons), 0) FROM bookings WHERE event_type_id = ? AND status IN ' . self::SEAT_STATUSES, [$eventTypeId]);
@@ -42,7 +31,6 @@ final class Event
         return max(0, (int) $event['capacity'] - $taken);
     }
 
-    /** Ende der Anmeldefrist: Anmeldeschluss, sonst Beginn. */
     public static function deadline(array $event): int
     {
         return (int) ($event['registration_deadline'] ?: $event['start']);
@@ -59,10 +47,7 @@ final class Event
         return implode(', ', array_filter([trim((string) $event['venue']), trim((string) $event['street']), $line2], fn ($t) => $t !== ''));
     }
 
-    /**
-     * „19:00 Begrüßung“ je Zeile → [['time' => '19:00', 'title' => 'Begrüßung'], …]. Zeilen ohne Uhrzeit bekommen time = ''.
-     * @return list<array{time:string,title:string}>
-     */
+    /** @return list<array{time:string,title:string}> */
     public static function agenda(string $text): array
     {
         $list = [];
@@ -80,10 +65,7 @@ final class Event
         return $list;
     }
 
-    /**
-     * „Name | Rolle“ je Zeile.
-     * @return list<array{name:string,role:string}>
-     */
+    /** @return list<array{name:string,role:string}> */
     public static function speakers(string $text): array
     {
         $list = [];
@@ -96,7 +78,6 @@ final class Event
         return $list;
     }
 
-    /** „25“, „24,50“, „1.234,50 €“ → Cent; leer = 0; ungültig = null */
     public static function centsFrom(string $input): ?int
     {
         $s = trim(str_replace(['€', ' ', "\u{00A0}"], '', $input));
@@ -109,12 +90,11 @@ final class Event
         if (str_contains($s, ',')) {
             $s = str_replace('.', '', $s);
         } elseif (preg_match('/\.\d{3}$/', $s)) {
-            $s = str_replace('.', '', $s); // „1.234“ = Tausenderpunkt
+            $s = str_replace('.', '', $s);
         }
         return (int) round((float) str_replace(',', '.', $s) * 100);
     }
 
-    /** 2500 → „25 €“, 2450 → „24,50 €“, 0 → „kostenfrei“ */
     public static function priceText(int $cents): string
     {
         if ($cents <= 0) {
@@ -123,7 +103,6 @@ final class Event
         return number_format($cents / 100, $cents % 100 ? 2 : 0, ',', '.') . ' €';
     }
 
-    /** Eingabe in der Bearbeitung: 2450 → „24,50“, 2500 → „25“ */
     public static function priceInput(int $cents): string
     {
         return $cents % 100 ? number_format($cents / 100, 2, ',', '') : (string) intdiv($cents, 100);
@@ -134,10 +113,6 @@ final class Event
         return $event['image'] !== '' ? base_url() . '/image.php?n=' . rawurlencode($event['image']) : '';
     }
 
-    /**
-     * Eintrag für die öffentliche Liste (api/events.php). Enthält keine personenbezogenen Daten.
-     * @param array $eventType Zeile aus „event_types“ (id, slug, title, intro)
-     */
     public static function forApi(array $eventType, array $event, int $taken, int $now): array
     {
         $iso = fn (?int $ts) => $ts ? local($ts)->format('c') : null;
@@ -172,7 +147,6 @@ final class Event
         ];
     }
 
-    /** Veröffentlichte und abgesagte Veranstaltungen, die noch nicht vorbei sind, nach Beginn sortiert. */
     public static function publicList(int $now): array
     {
         $rows = Db::all("SELECT e.*, a.id, a.slug, a.title, a.intro,
@@ -180,16 +154,13 @@ final class Event
             FROM events e JOIN event_types a ON a.id = e.event_type_id
             WHERE a.kind = 'event' AND e.status IN ('published', 'cancelled') AND e.end > ?
             ORDER BY e.start, a.id", [$now]);
-        return array_map(fn ($z) => self::forApi($z, $z, (int) $z['taken'], $now), $rows);
+        return array_map(fn ($item) => self::forApi($item, $item, (int) $item['taken'], $now), $rows);
     }
 
-    /**
-     * Zeiträume veröffentlichter Veranstaltungen einer Person (für die Doppelbuchungssperre ihrer Terminaktionen).
-     * @return list<array{0:int,1:int}>
-     */
+    /** @return list<array{0:int,1:int}> */
     public static function busyTimes(int $userId, int $from, int $until): array
     {
-        return array_map(fn ($z) => [(int) $z['start'], (int) $z['end']], Db::all(
+        return array_map(fn ($item) => [(int) $item['start'], (int) $item['end']], Db::all(
             "SELECT e.start, e.end FROM events e JOIN event_types a ON a.id = e.event_type_id
              WHERE a.user_id = ? AND a.kind = 'event' AND e.status = 'published' AND e.end > ? AND e.start < ?",
             [$userId, $from, $until]
@@ -197,14 +168,12 @@ final class Event
     }
 
     /**
-     * Meldet an. Frist und freie Plätze werden unter Datenbanksperre geprüft, damit nicht überbucht wird.
      * @param list<array{0:string,1:string}> $answers
      * @throws RegistrationNotPossible
      */
     public static function register(array $eventType, string $name, string $email, int $persons, array $answers, bool $withPayment = false): array
     {
         $pdo = Db::pdo();
-        // inTransaction() erkennt ein per exec() gestartetes BEGIN nicht (PHP 8.3), daher eigener Merker
         $pdo->exec('BEGIN IMMEDIATE');
         $open = true;
         try {
@@ -230,7 +199,6 @@ final class Event
                 'answers' => json_encode($answers, JSON_UNESCAPED_UNICODE),
                 'uid' => Booking::uidPrefix($eventType) . bin2hex(random_bytes(10)) . '@planbar',
                 'token' => random(24),
-                // Mit Online-Zahlung: Platz reserviert, bestätigt wird erst nach der Zahlung (Payments)
                 'status' => $withPayment ? 'pending_payment' : 'confirmed',
                 'calendar_status' => 'off',
                 'persons' => $persons,
@@ -251,12 +219,11 @@ final class Event
         return $booking;
     }
 
-    /** Sagt die Veranstaltung ab und storniert alle Anmeldungen mit Mail an die Teilnehmer. @return int Anzahl informierter Anmeldungen */
     public static function cancelEvent(array $eventType): int
     {
         Db::execute("UPDATE events SET status = 'cancelled', updated = ? WHERE event_type_id = ?", [time(), (int) $eventType['id']]);
         foreach (Db::all("SELECT * FROM bookings WHERE event_type_id = ? AND status = 'pending_payment'", [(int) $eventType['id']]) as $b) {
-            Payments::onCancel($b, true); // laufende Zahlung beenden
+            Payments::onCancel($b, true);
         }
         $list = Db::all("SELECT * FROM bookings WHERE event_type_id = ? AND status = 'confirmed'", [(int) $eventType['id']]);
         foreach ($list as $b) {
@@ -265,10 +232,7 @@ final class Event
         return count($list);
     }
 
-    /**
-     * Speichert ein hochgeladenes Bild ($_FILES-Eintrag) unter <data_dir>/images/ und liefert den Dateinamen.
-     * @throws RuntimeException mit verständlicher Meldung
-     */
+    /** @throws RuntimeException */
     public static function saveImage(array $file, int $eventTypeId): string
     {
         $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
@@ -293,7 +257,6 @@ final class Event
         return $name;
     }
 
-    /** Pfad eines gespeicherten Bildes oder null (nur Namen aus saveImage() sind gültig). */
     public static function imagePath(string $name): ?string
     {
         if (!preg_match(self::IMAGE_PATTERN, $name)) {
@@ -310,7 +273,6 @@ final class Event
         }
     }
 
-    /** Bild für eine Kopie duplizieren, damit das Löschen der einen Veranstaltung das Bild der anderen nicht entfernt. */
     public static function copyImage(string $name, int $newId): string
     {
         $path = self::imagePath($name);

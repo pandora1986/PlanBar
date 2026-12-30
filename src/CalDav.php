@@ -1,10 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/**
- * CalDAV-Zugriff auf einen Kalender (Nextcloud: https://<host>/remote.php/dav/calendars/<benutzer>/<kalender>/).
- * Zugangsdaten: CalDAV-Benutzer und Passwort (bei Nextcloud ein App-Passwort) aus dem Profil bzw. config.php.
- */
 final class CalDav
 {
     private string $url;
@@ -18,14 +14,12 @@ final class CalDav
         $this->url = rtrim($url, '/') . '/';
     }
 
-    /** Zugang des Mitarbeiters, dem die Aktion gehört (sonst global aus config.php). */
     public static function forEventType(array $eventType, string $url): self
     {
         [$user, $password] = User::caldavAccess(isset($eventType['user_id']) ? (int) $eventType['user_id'] : null);
         return new self($url, $user, $password);
     }
 
-    /** Prüft die Verbindung und liefert den Anzeigenamen des Kalenders. */
     public function validate(): string
     {
         $xml = '<?xml version="1.0" encoding="utf-8"?>'
@@ -56,10 +50,7 @@ final class CalDav
         return $name !== '' ? $name : basename(rtrim($this->url, '/'));
     }
 
-    /**
-     * Termine im Zeitraum; Serientermine löst der Server auf (expand).
-     * @return list<array{uid:string,beginn:int,ende:int,ganztags:bool,transparent:bool,abgesagt:bool,titel:string}>
-     */
+    /** @return list<array{uid:string,start:int,end:int,all_day:bool,transparent:bool,cancelled:bool,title:string}> */
     public function appointments(int $from, int $until): array
     {
         $s = Ical::utc($from);
@@ -108,6 +99,14 @@ final class CalDav
     /** @return array{0:int,1:string} */
     private function request(string $method, string $url, ?string $body, array $header): array
     {
+        if (Http::$transport !== null) {
+            $headers = [];
+            foreach ($header as $line) {
+                [$k, $v] = array_map('trim', explode(':', $line, 2));
+                $headers[$k] = $v;
+            }
+            return (Http::$transport)($method, $url, $headers, $body);
+        }
         $ch = curl_init($url);
         $header[] = 'User-Agent: PlanBar/' . PB_VERSION;
         if ($body !== null && !preg_grep('/^Content-Type:/i', $header)) {

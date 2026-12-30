@@ -1,6 +1,3 @@
-# Produktiv-Image: PHP 8.3 + Apache, SQLite-Datenbank im Volume.
-# Bauen (aus dem Repo-Wurzelverzeichnis): docker build -f deploy/Dockerfile -t planbar .
-# Die offiziellen PHP-Images enthalten bereits pdo_sqlite, curl, openssl, mbstring, dom und iconv.
 FROM php:8.3-apache-bookworm
 
 RUN a2enmod rewrite headers remoteip \
@@ -10,11 +7,9 @@ COPY deploy/php.ini "$PHP_INI_DIR/conf.d/zz-planbar.ini"
 COPY deploy/apache.conf /etc/apache2/sites-available/000-default.conf
 
 WORKDIR /var/www/app
-# Code gehört root und ist für Apache nur lesbar. Beschreibbar ist nur var/ (Volume).
 COPY public/ public/
 COPY src/ src/
 COPY bin/ bin/
-# config.php liest alle Einstellungen aus Umgebungsvariablen (env_file .env, siehe deploy/env.example)
 COPY deploy/config.env.php config.php
 RUN mkdir -p var && chown www-data:www-data var && chmod 770 var
 

@@ -1,17 +1,9 @@
 <?php
 declare(strict_types=1);
 
-/**
- * Mailversand ohne Abhängigkeiten.
- * - testmodus = true: Mail wird nur als .eml unter var/mails/ abgelegt (Staging, Tests).
- * - smtp_host gesetzt: Versand per SMTP (STARTTLS oder SSL, AUTH LOGIN).
- * - sonst: PHP mail() (funktioniert auf Hetzner-Webhosting).
- */
 final class Mailer
 {
-    /**
-     * @param list<array{name:string,typ:string,inhalt:string}> $anhaenge
-     */
+    /** @param list<array{name:string,type:string,content:string}> $attachments */
     public static function send(string $to, string $subject, string $text, array $attachments = [], ?string $replyTo = null): void
     {
         $m = config()['mail'];
@@ -38,7 +30,7 @@ final class Mailer
         $textPart = "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n"
             . quoted_printable_encode(str_replace(["\r\n", "\n"], ["\n", "\r\n"], $text));
         if ($attachments) {
-            $limit = 'tb-' . bin2hex(random_bytes(8));
+            $limit = 'pb-' . bin2hex(random_bytes(8));
             $header['Content-Type'] = 'multipart/mixed; boundary="' . $limit . '"';
             $body = "--$limit\r\n$textPart\r\n";
             foreach ($attachments as $a) {
@@ -90,7 +82,6 @@ final class Mailer
         }
         $content = implode("\r\n", array_map(fn ($n, $v) => "$n: $v", array_keys($header), $header)) . "\r\n\r\n" . $body;
         file_put_contents($dir . '/' . date('Ymd-His') . '-' . bin2hex(random_bytes(3)) . '.eml', $content);
-        // höchstens 200 Mails aufbewahren
         $files = glob($dir . '/*.eml') ?: [];
         sort($files);
         foreach (array_slice($files, 0, max(0, count($files) - 200)) as $old) {

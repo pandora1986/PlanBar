@@ -1,9 +1,6 @@
 <?php
 declare(strict_types=1);
 
-// Konsistente Kopie der SQLite-Datenbank (auch während des Betriebs).
-// Aufruf: php bin/backup.php <zieldatei>   Exit 2 = noch keine Datenbank vorhanden.
-
 if (PHP_SAPI !== 'cli') {
     exit(1);
 }

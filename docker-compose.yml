@@ -1,9 +1,3 @@
-# Schnellstart mit Docker Compose (Repo-Wurzel):
-#   cp deploy/env.example .env      # ausfüllen, mindestens PB_SECRET_KEY (openssl rand -base64 32)
-#   docker compose up -d --build
-#   docker compose exec planbar php bin/admin-hash.php   # Hash als PB_ADMIN_PASSWORD_HASH in die .env, dann erneut up -d
-# Danach http://localhost:8080/admin/ öffnen. Für HTTPS einen Reverse Proxy davorsetzen und PB_BASE_URL setzen.
-# Betrieb hinter einem Reverse Proxy ohne offenen Port: deploy/docker-compose.yml (siehe README).
 services:
   planbar:
     build:
@@ -11,7 +5,6 @@ services:
       dockerfile: deploy/Dockerfile
     image: planbar:latest
     restart: unless-stopped
-    # Alle Einstellungen der Anwendung (PB_…), Vorlage: deploy/env.example
     env_file:
       - path: ./.env
         required: true
@@ -22,10 +15,9 @@ services:
     volumes:
       - data:/var/www/app/var
 
-  # Hintergrundlauf der Online-Zahlung (Abgleich mit Stripe, Rechnungen in sevDesk), jede Minute
   worker:
     image: planbar:latest
-    pull_policy: never # Image entsteht beim Bauen von app/planbar
+    pull_policy: never
     restart: unless-stopped
     depends_on:
       - planbar

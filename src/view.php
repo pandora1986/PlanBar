@@ -14,10 +14,7 @@ function asset(string $file): string
     return base_url() . '/assets/' . $file . '?v=' . $v;
 }
 
-/**
- * Öffentliche Seite ausgeben.
- * @param array{schritte?:array<string,string>,aktiv?:string,breit?:bool,vorlage?:?array,vorspann?:string,skript?:string} $opt
- */
+/** @param array{steps?:array<string,string>,active?:string,wide?:bool,template?:?array,preamble?:string,script?:string} $opt */
 function page(string $title, string $content, array $opt = []): void
 {
     $template = array_key_exists('template', $opt) ? $opt['template'] : Templates::active();
@@ -25,13 +22,13 @@ function page(string $title, string $content, array $opt = []): void
     $logo = $template && $template['logo_url'] !== '' ? $template['logo_url'] : setting('logo_url');
     $steps = '';
     if (!empty($opt['steps'])) {
-        $steps = '<ol class="schritte" aria-label="Fortschritt">';
+        $steps = '<ol class="steps" aria-label="Fortschritt">';
         $reached = true;
-        $nr = 1;
+        $num = 1;
         foreach ($opt['steps'] as $key => $label) {
             $active = $key === ($opt['active'] ?? '');
-            $class = $active ? 'aktiv' : ($reached ? 'erledigt' : ''); // CSS-Klassen
-            $steps .= '<li class="' . $class . '"' . ($active ? ' aria-current="step"' : '') . '><span class="nr">' . $nr++ . '</span><span class="label">' . e($label) . '</span></li>';
+            $class = $active ? 'active' : ($reached ? 'done' : '');
+            $steps .= '<li class="' . $class . '"' . ($active ? ' aria-current="step"' : '') . '><span class="num">' . $num++ . '</span><span class="label">' . e($label) . '</span></li>';
             if ($active) {
                 $reached = false;
             }
@@ -55,21 +52,21 @@ function page(string $title, string $content, array $opt = []): void
 <meta name="robots" content="noindex">
 <title><?= e($title . ($company !== '' ? ' – ' . $company : '')) ?></title>
 <link rel="stylesheet" href="<?= e(asset('style.css')) ?>">
-<style>:root{--akzent:<?= accentColor() ?>}</style>
+<style>:root{--accent:<?= accentColor() ?>}</style>
 <?php if ($template): ?><style><?= Templates::css($template) ?></style><?php endif ?>
 <?php if (!empty($opt['script'])): ?><script src="<?= e(asset($opt['script'])) ?>" defer></script><?php endif ?>
 </head>
-<body<?= $template ? ' class="vorlage vorlage-' . (int) ($template['id'] ?? 0) . '"' : '' ?>>
+<body<?= $template ? ' class="template template-' . (int) ($template['id'] ?? 0) . '"' : '' ?>>
 <?= $opt['preamble'] ?? '' ?>
-<div class="rahmen">
-<header class="kopf">
-<?php if ($logo !== ''): ?><img class="logo" src="<?= e($logo) ?>" alt="<?= e($company) ?>"><?php elseif ($company !== ''): ?><span class="firma"><?= e($company) ?></span><?php endif ?>
+<div class="wrap">
+<header class="header">
+<?php if ($logo !== ''): ?><img class="logo" src="<?= e($logo) ?>" alt="<?= e($company) ?>"><?php elseif ($company !== ''): ?><span class="company"><?= e($company) ?></span><?php endif ?>
 </header>
 <?= $steps ?>
-<main class="karte<?= !empty($opt['wide']) ? ' breit' : '' ?>">
+<main class="card<?= !empty($opt['wide']) ? ' breit' : '' ?>">
 <?= $content ?>
 </main>
-<footer class="fuss">
+<footer class="footer">
 <?php if ($footer !== ''): ?><div><?= paragraph($footer) ?></div><?php endif ?>
 <?php if ($footerLinks): ?><nav><?= implode(' · ', $footerLinks) ?></nav><?php endif ?>
 </footer>
@@ -100,23 +97,23 @@ function admin_page(string $title, string $content, string $active = ''): void
 <title><?= e($title) ?> – <?= e($badge) ?></title>
 <link rel="stylesheet" href="<?= e(asset('style.css')) ?>">
 <link rel="stylesheet" href="<?= e(asset('admin.css')) ?>">
-<style>:root{--akzent:<?= accentColor() ?>}</style>
+<style>:root{--accent:<?= accentColor() ?>}</style>
 <script src="<?= e(asset('admin.js')) ?>" defer></script>
 </head>
 <body class="admin">
-<header class="admin-kopf">
-<a class="marke" href="./"><?= e($badge) ?></a>
+<header class="admin-header">
+<a class="brand" href="./"><?= e($badge) ?></a>
 <?php if ($loggedIn): ?>
 <nav>
-<?php foreach ($nav as $k => $l): ?><a href="?s=<?= $k ?>"<?= $k === $active ? ' class="aktiv" aria-current="page"' : '' ?>><?= e($l) ?></a><?php endforeach ?>
+<?php foreach ($nav as $k => $l): ?><a href="?s=<?= $k ?>"<?= $k === $active ? ' class="active" aria-current="page"' : '' ?>><?= e($l) ?></a><?php endforeach ?>
 </nav>
 <?php endif ?>
 <?php if (!empty($_SESSION['logged_in'])): ?>
-<form method="post" action="?s=logout" class="abmelden"><?php if ($who !== ''): ?><span class="wer"><?= e($who) ?></span> <?php endif ?><?= csrf_field() ?><button type="submit" class="link">Abmelden</button></form>
+<form method="post" action="?s=logout" class="logout"><?php if ($who !== ''): ?><span class="user-name"><?= e($who) ?></span> <?php endif ?><?= csrf_field() ?><button type="submit" class="link">Abmelden</button></form>
 <?php endif ?>
 </header>
-<main class="admin-inhalt">
-<?php foreach ($messages as [$type, $text]): ?><div class="meldung <?= e($type) ?>" role="status"><?= e($text) ?></div><?php endforeach ?>
+<main class="admin-main">
+<?php foreach ($messages as [$type, $text]): ?><div class="alert <?= e($type) ?>" role="status"><?= e($text) ?></div><?php endforeach ?>
 <?= $content ?>
 </main>
 </body>
@@ -143,20 +140,12 @@ function check_csrf(): void
 {
     if (!hash_equals($_SESSION['csrf'] ?? '', (string) ($_POST['csrf'] ?? ''))) {
         http_response_code(400);
-        admin_page('Sitzung abgelaufen', '<h1>Sitzung abgelaufen</h1><p>Bitte laden Sie die Seite neu und versuchen Sie es noch einmal.</p><p><a class="knopf" href="./">Zur Übersicht</a></p>');
+        admin_page('Sitzung abgelaufen', '<h1>Sitzung abgelaufen</h1><p>Bitte laden Sie die Seite neu und versuchen Sie es noch einmal.</p><p><a class="btn" href="./">Zur Übersicht</a></p>');
         exit;
     }
 }
 
-/**
- * Terminauswahl: Monatskalender mit hervorgehobenen freien Tagen, daneben die Uhrzeiten des gewählten Tags.
- * Ohne JavaScript schicken Tag- und Monatsknöpfe das Formular ab (Felder „tag“ bzw. „monat“),
- * mit assets/booking.js wird ohne Neuladen umgeschaltet. Ein Klick auf eine Uhrzeit sendet „slot“.
- *
- * @param list<array{beginn:int,frei?:int}> $frei freie Termine, aufsteigend
- * @param string $tag   gewünschter Tag (Y-m-d), sonst Tag des gewählten Termins bzw. erster freier Tag
- * @param string $monat angezeigter Monat (Y-m); ohne gültigen Tag wird dessen erster freier Tag gewählt
- */
+/** @param list<array{start:int,free?:int}> $free */
 function slot_picker_html(array $free, int $slot = 0, string $day = '', string $month = '', bool $multiple = false): string
 {
     $days = [];
@@ -166,7 +155,6 @@ function slot_picker_html(array $free, int $slot = 0, string $day = '', string $
     if (!$days) {
         return '';
     }
-    // Alle Monate vom ersten bis zum letzten freien Tag
     $months = [];
     $m = new DateTimeImmutable(substr((string) array_key_first($days), 0, 7) . '-01', tz());
     $until = new DateTimeImmutable(substr((string) array_key_last($days), 0, 7) . '-01', tz());
@@ -196,21 +184,21 @@ function slot_picker_html(array $free, int $slot = 0, string $day = '', string $
     }
 
     $key = array_keys($months);
-    $h = '<div class="terminwahl"><div class="kalender">';
+    $h = '<div class="slot-picker"><div class="calendar">';
     foreach ($key as $i => $k) {
         $first = $months[$k];
         $nav = function (int $j, string $class, string $chars, string $text) use ($key): string {
             return isset($key[$j])
-                ? '<button type="submit" name="month" value="' . $key[$j] . '" class="monat-nav ' . $class . '" formnovalidate aria-label="' . $text . '">' . $chars . '</button>'
-                : '<span class="monat-nav ' . $class . '" aria-hidden="true"></span>';
+                ? '<button type="submit" name="month" value="' . $key[$j] . '" class="month-nav ' . $class . '" formnovalidate aria-label="' . $text . '">' . $chars . '</button>'
+                : '<span class="month-nav ' . $class . '" aria-hidden="true"></span>';
         };
-        $h .= '<div class="monat" data-monat="' . $k . '"' . ($k === $month ? '' : ' hidden') . '>'
-            . '<div class="monat-kopf">' . $nav($i - 1, 'zurueck', '‹', 'Vorheriger Monat')
-            . '<span class="monat-name">' . PB_MONTHS[(int) $first->format('n')] . ' ' . $first->format('Y') . '</span>'
-            . $nav($i + 1, 'vor', '›', 'Nächster Monat') . '</div>'
-            . '<table class="monat-tabelle"><thead><tr>';
-        foreach (PB_WEEKDAYS_SHORT as $nr => $short) {
-            $h .= '<th scope="col" abbr="' . PB_WEEKDAYS[$nr] . '">' . $short . '</th>';
+        $h .= '<div class="month" data-month="' . $k . '"' . ($k === $month ? '' : ' hidden') . '>'
+            . '<div class="month-header">' . $nav($i - 1, 'prev', '‹', 'Vorheriger Monat')
+            . '<span class="month-name">' . PB_MONTHS[(int) $first->format('n')] . ' ' . $first->format('Y') . '</span>'
+            . $nav($i + 1, 'next', '›', 'Nächster Monat') . '</div>'
+            . '<table class="month-table"><thead><tr>';
+        foreach (PB_WEEKDAYS_SHORT as $num => $short) {
+            $h .= '<th scope="col" abbr="' . PB_WEEKDAYS[$num] . '">' . $short . '</th>';
         }
         $h .= '</tr></thead><tbody><tr>';
         $offset = (int) $first->format('N') - 1;
@@ -225,25 +213,25 @@ function slot_picker_html(array $free, int $slot = 0, string $day = '', string $
             if (isset($days[$date])) {
                 $n = count($days[$date]);
                 $to = $date === $day;
-                $h .= '<td><button type="submit" name="day" value="' . $date . '" class="tag-knopf' . ($to ? ' ausgewaehlt' : '') . '"'
+                $h .= '<td><button type="submit" name="day" value="' . $date . '" class="day-btn' . ($to ? ' selected' : '') . '"'
                     . ' aria-pressed="' . ($to ? 'true' : 'false') . '" formnovalidate'
                     . ' aria-label="' . e(date_long((int) $days[$date][0]['start']) . ': ' . $n . ($n === 1 ? ' freier Termin' : ' freie Termine')) . '">' . $d . '</button></td>';
             } else {
-                $h .= '<td><span class="tag-leer' . ($column >= 5 ? ' wochenende' : '') . '">' . $d . '</span></td>';
+                $h .= '<td><span class="day-empty' . ($column >= 5 ? ' weekend' : '') . '">' . $d . '</span></td>';
             }
         }
         $h .= str_repeat('<td></td>', (7 - ($offset + $count) % 7) % 7) . '</tr></tbody></table></div>';
     }
-    $h .= '<ul class="legende" aria-hidden="true"><li><span class="muster frei"></span>Freie Termine</li>'
-        . '<li><span class="muster ausgewaehlt"></span>Ausgewählter Tag</li></ul></div>';
+    $h .= '<ul class="legend" aria-hidden="true"><li><span class="swatch free"></span>Freie Termine</li>'
+        . '<li><span class="swatch selected"></span>Ausgewählter Tag</li></ul></div>';
 
-    $h .= '<div class="zeiten">';
+    $h .= '<div class="times">';
     foreach ($days as $t => $list) {
-        $h .= '<section class="zeiten-tag" data-tag="' . $t . '"' . ($t === $day ? '' : ' hidden') . '>'
-            . '<h2>Freie Termine am <span class="datum">' . e(date_long((int) $list[0]['start'])) . '</span></h2><div class="slots">';
+        $h .= '<section class="times-day" data-day="' . $t . '"' . ($t === $day ? '' : ' hidden') . '>'
+            . '<h2>Freie Termine am <span class="date">' . e(date_long((int) $list[0]['start'])) . '</span></h2><div class="slots">';
         foreach ($list as $s) {
             $b = (int) $s['start'];
-            $h .= '<button type="submit" name="slot" value="' . $b . '" class="slot' . ($b === $slot ? ' aktiv' : '') . '"'
+            $h .= '<button type="submit" name="slot" value="' . $b . '" class="slot' . ($b === $slot ? ' active' : '') . '"'
                 . ' aria-label="' . e(date_long($b) . ', ' . timeOfDay($b) . ' Uhr') . '">'
                 . timeOfDay($b) . ($multiple ? '<small>' . (int) ($s['free'] ?? 1) . ' frei</small>' : '') . '</button>';
         }

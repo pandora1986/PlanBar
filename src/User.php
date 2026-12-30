@@ -1,7 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/** Mitarbeiter-Konten: Laden, Passwörter, verschlüsselte CalDAV-Zugangsdaten. */
 final class User
 {
     public const MIN_PASSWORD = 10;
@@ -16,7 +15,6 @@ final class User
         return Db::one('SELECT * FROM users WHERE username = ?', [self::loginName($username)]);
     }
 
-    /** Anmeldename der Mitarbeiter = E-Mail-Adresse, klein geschrieben (Spalte benutzername). */
     public static function loginName(string $email): string
     {
         return mb_strtolower(trim($email));
@@ -27,7 +25,6 @@ final class User
         return mb_strlen($pw) < self::MIN_PASSWORD ? 'Das Passwort muss mindestens ' . self::MIN_PASSWORD . ' Zeichen lang sein.' : null;
     }
 
-    /** Lesbares Zufallspasswort (ohne verwechselbare Zeichen). */
     public static function randomPassword(): string
     {
         $chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -38,7 +35,6 @@ final class User
         return $pw;
     }
 
-    /** Ist ein Schlüssel für die Verschlüsselung der App-Passwörter hinterlegt? */
     public static function encryptionReady(): bool
     {
         return self::key() !== null;
@@ -85,16 +81,13 @@ final class User
         return $plain;
     }
 
-    /**
-     * CalDAV-Zugang für Kalenderzugriffe: der des Mitarbeiters, sonst der globale aus config.php.
-     * @return array{0:string,1:string,2:string} [Benutzer, Passwort, Herkunft]
-     */
+    /** @return array{0:string,1:string,2:string} */
     public static function caldavAccess(?int $userId): array
     {
         if ($userId) {
-            $n = self::find($userId);
-            if ($n && $n['caldav_user'] !== '' && $n['caldav_password'] !== '') {
-                return [$n['caldav_user'], self::decrypt($n['caldav_password']), 'users'];
+            $user = self::find($userId);
+            if ($user && $user['caldav_user'] !== '' && $user['caldav_password'] !== '') {
+                return [$user['caldav_user'], self::decrypt($user['caldav_password']), 'users'];
             }
         }
         $c = config()['caldav'];

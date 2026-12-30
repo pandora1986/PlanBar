@@ -1,26 +1,25 @@
-/* Gästeliste zum Drucken (Terminplaner → Veranstaltung → Gästeliste). Auf dem Bildschirm wie auf Papier, A4 hoch. */
-:root { --text: #1d2430; --linie: #c9ced8; --grau: #5b6472; }
+:root { --text: #1d2430; --line: #c9ced8; --grey: #5b6472; }
 * { box-sizing: border-box; }
-body.gaesteliste { margin: 0 auto; max-width: 210mm; padding: 16px; font: 11pt/1.4 system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: var(--text); background: #fff; }
-.bedienung { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-bottom: 20px; }
-.knopf { display: inline-block; padding: .55rem 1rem; border: 1px solid var(--linie); border-radius: 6px; background: #fff; color: var(--text); font: inherit; text-decoration: none; cursor: pointer; }
-.knopf.primaer { background: var(--text); border-color: var(--text); color: #fff; }
-.knopf:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+body.guest-list { margin: 0 auto; max-width: 210mm; padding: 16px; font: 11pt/1.4 system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: var(--text); background: #fff; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-bottom: 20px; }
+.btn { display: inline-block; padding: .55rem 1rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text); font: inherit; text-decoration: none; cursor: pointer; }
+.btn.primary { background: var(--text); border-color: var(--text); color: #fff; }
+.btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 h1 { font-size: 16pt; margin: 0 0 4px; }
 header p { margin: 0 0 2px; }
-.summe { color: var(--grau); margin-top: 6px; }
+.total { color: var(--grey); margin-top: 6px; }
 table { width: 100%; border-collapse: collapse; margin-top: 14px; }
-th, td { border-bottom: 1px solid var(--linie); padding: 6px 6px; text-align: left; vertical-align: top; }
-th { font-size: 9pt; text-transform: uppercase; letter-spacing: .05em; color: var(--grau); border-bottom-width: 2px; }
+th, td { border-bottom: 1px solid var(--line); padding: 6px 6px; text-align: left; vertical-align: top; }
+th { font-size: 9pt; text-transform: uppercase; letter-spacing: .05em; color: var(--grey); border-bottom-width: 2px; }
 thead { display: table-header-group; }
 tr { break-inside: avoid; }
-.nr, .zahl { width: 1%; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
-.haken { width: 1%; text-align: center; }
-.kasten { display: inline-block; width: 14px; height: 14px; border: 1.5px solid var(--text); border-radius: 2px; }
-.klein { color: var(--grau); font-size: 9pt; }
-footer { margin-top: 16px; color: var(--grau); font-size: 9pt; }
+.num, .number { width: 1%; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.check { width: 1%; text-align: center; }
+.box { display: inline-block; width: 14px; height: 14px; border: 1.5px solid var(--text); border-radius: 2px; }
+.small { color: var(--grey); font-size: 9pt; }
+footer { margin-top: 16px; color: var(--grey); font-size: 9pt; }
 @page { size: A4 portrait; margin: 14mm 12mm; }
 @media print {
-  body.gaesteliste { padding: 0; max-width: none; }
-  .bedienung { display: none; }
+  body.guest-list { padding: 0; max-width: none; }
+  .controls { display: none; }
 }

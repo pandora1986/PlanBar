@@ -24,13 +24,14 @@ Terminplaner und Nutzerverwaltung lassen sich in andere Seiten einbetten, z. B. 
   - Belegte Zeiten werden live per CalDAV gelesen, Serientermine eingeschlossen.
   - Gebuchte Termine werden eingetragen und bei einer Absage wieder entfernt.
   - Weitere Kalender können zusätzlich Zeiten blockieren.
+  - Die Kalender trägt jeder Mitarbeiter einmal in seinem Profil ein. Sie gelten für alle seine Aktionen. Eine Aktion kann stattdessen ohne Kalender laufen oder, selten nötig, einen eigenen Kalender nutzen.
 - **E-Mails**:
   - Bestätigung an den Kunden mit `.ics`-Anhang und Absage-Link.
   - Benachrichtigung ohne `.ics` bei neuen Buchungen und bei Absagen: immer an den Mitarbeiter, dem die Aktion gehört (E-Mail seines Kontos), dazu an optionale weitere Empfänger der Aktion.
 - **Mitarbeiter arbeiten unabhängig**: Jeder sieht im Terminplaner nur seine eigenen Aktionen und Buchungen.
   - Buchungsliste mit Filter, Absage (wahlweise mit Info an den Kunden) und CSV-Export.
   - Vorschau der freien Termine und Verbindungstest zum Kalender.
-  - Profil: Name, E-Mail, Passwort und eigener Kalender-Zugang (Benutzer + Passwort, bei Nextcloud ein App-Passwort). Das Passwort wird mit AES-256-GCM verschlüsselt gespeichert, der Schlüssel liegt in `.env` bzw. `config.php`.
+  - Profil: Name, E-Mail, Passwort, Kalender-Adressen und eigener Kalender-Zugang (Benutzer + Passwort, bei Nextcloud ein App-Passwort). Das Passwort wird mit AES-256-GCM verschlüsselt gespeichert, der Schlüssel liegt in `.env` bzw. `config.php`.
   - **Anmeldung mit der E-Mail-Adresse**: Der Anmeldename der Mitarbeiter ist ihre E-Mail-Adresse (Groß-/Kleinschreibung egal). Ändern kann sie nur die Verwaltung. Ältere Konten ohne E-Mail-Adresse melden sich mit dem bisherigen Benutzernamen an, bis die Verwaltung eine E-Mail-Adresse einträgt.
 - **Nutzerverwaltung**:
   - Mitarbeiter anlegen (vorläufiges Passwort, beim ersten Anmelden muss ein eigenes gesetzt werden), sperren, Passwort zurücksetzen, Kalender-Zugang entfernen.
@@ -63,9 +64,9 @@ src/                 Code (Db, CalDav, Ical, Slots, Fields, Mailer, Booking, Eve
                      Online-Zahlung: Payments, Stripe, Sevdesk, Http, admin_payments)
 bin/                 admin-hash.php (Passwort-Hash), demo.php (Beispiel-Aktion), demo-event.php (Beispiel-Veranstaltungen), backup.php (SQLite-Sicherung),
                      worker.php (Hintergrundlauf der Online-Zahlung)
-docs/                Konzepte für geplante Erweiterungen (z. B. konzept-eventbuchung-stripe-sevdesk.md)
+docs/                entwicklung.md (Aufbau und Funktionsweise für Entwickler), Konzepte (z. B. konzept-eventbuchung-stripe-sevdesk.md)
 deploy/              Docker-Image, .env-Vorlage, Compose-Datei und Deploy-Skript für einen VPS hinter Reverse Proxy
-tests/run.php        Unit-Tests ohne Abhängigkeiten
+tests/               run.php (Unit-Tests und Aufruf der Datenbank-Szenarien *_db.php)
 var/                 entsteht zur Laufzeit: planbar.sqlite, error.log, images/ (Veranstaltungsbilder), mails/ (Testmodus, nur lokal und in Tests)
 ```
 
@@ -158,26 +159,28 @@ Alles, was je Installation verschieden ist, kommt aus der Konfiguration oder wir
 | **Nutzerverwaltung** `/admin/` | Firmenname, Logo, Akzentfarbe, Kontakthinweis, Fußzeile, Impressum, Datenschutz, Übersichtsseite, Einbetten erlaubt für (z. B. Nextcloud); Design-Vorlagen; Mitarbeiter |
 | **Terminplaner** `/planer/` | je Mitarbeiter: Aktionen, Zeitfenster, Felder, Kalender, Benachrichtigungen, Kalender-Zugang |
 
-Die Umgebungsvariablen im Docker-Image:
+Die Werte im Docker-Image (Umgebungsvariable) bzw. in `config.php` (Schlüssel im PHP-Array):
 
-| Variable | Standard | Bedeutung |
-|---|---|---|
-| `PB_BASE_URL` | – | **Pflicht**, sobald die Anwendung unter einem eigenen Namen erreichbar ist. Öffentliche Adresse ohne `/` am Ende, z. B. `https://termine.example.de` |
-| `PB_TRUSTED_HOSTS` | `localhost, 127.0.0.1, [::1]` | Nur bei leerer `PB_BASE_URL`: angenommene Hostnamen (`config.php`: `trusted_hosts`). Andere Aufrufe beantwortet PlanBar mit HTTP 503 |
-| `PB_TIMEZONE` | `Europe/Berlin` | Zeitzone für Termine und Container |
-| `PB_BLOCK_OTHER_EVENT_TYPES` | `true` | Eine Buchung sperrt die Zeit auch in allen anderen Aktionen derselben Person. `false` = Aktionen laufen parallel, dann sperrt nur der Kalender (`config.php`: `block_other_event_types`) |
-| `PB_ADMIN_USER` | `admin` | Anmeldename der Nutzerverwaltung |
-| `PB_ADMIN_PASSWORD_HASH` | – | Hash aus `php bin/admin-hash.php`, in 'einfachen Anführungszeichen' |
-| `PB_SECRET_KEY` | – | **Pflicht.** `openssl rand -base64 32`, danach nie mehr ändern |
-| `PB_MAIL_TEST_MODE` | `true` | `true` = Mails nur unter `var/mails/` ablegen (Mail-Protokoll in der Nutzerverwaltung) |
-| `PB_MAIL_SENDER`, `PB_MAIL_SENDER_NAME` | `termine@example.invalid`, `PlanBar` | Absender; der Name wird durch den Firmennamen ersetzt, sobald einer gesetzt ist |
-| `PB_SMTP_HOST`, `PB_SMTP_PORT`, `PB_SMTP_SECURITY`, `PB_SMTP_USER`, `PB_SMTP_PASSWORD` | –, `587`, `tls` | SMTP-Versand (`tls` = STARTTLS, `ssl`, `none`). Im Container nötig, dort gibt es kein `mail()` |
-| `PB_EMBED_ALLOWED` | – | Optional, normalerweise leer: zusätzliche Adressen (durch Komma getrennt), unter denen Terminplaner und Nutzerverwaltung eingebettet werden dürfen. Üblich ist die Einstellung in der Nutzerverwaltung |
-| `PB_CALDAV_USER`, `PB_CALDAV_PASSWORD` | – | Optional: zentraler CalDAV-Zugang für Mitarbeiter ohne eigenen |
-| `PB_STRIPE_SECRET_KEY`, `PB_STRIPE_WEBHOOK_SECRET`, `PB_SEVDESK_TOKEN` | – | Optional, normalerweise leer: Online-Zahlung und Rechnung. Üblich ist die Eingabe in der Nutzerverwaltung (verschlüsselt). Hier gesetzt haben sie Vorrang und sind dort gesperrt |
-| `PB_COMPANY`, `PB_LOGO_URL`, `PB_COLOR`, `PB_CONTACT_NOTE`, `PB_FOOTER`, `PB_IMPRINT_URL`, `PB_PRIVACY_URL`, `PB_OVERVIEW` | – | Vorgaben für die Einstellungen der Nutzerverwaltung (Zeilenumbrüche als `\n`) |
-| `PB_PORT` | `8080` | Nur `docker-compose.yml` in der Repo-Wurzel: Port auf dem Host |
-| `PROXY_NETWORK` | `proxy` | Nur `deploy/docker-compose.yml`: Docker-Netz des Reverse Proxy |
+| Variable | `config.php` | Standard | Bedeutung |
+|---|---|---|---|
+| `PB_BASE_URL` | `base_url` | – | **Pflicht**, sobald die Anwendung unter einem eigenen Namen erreichbar ist. Öffentliche Adresse des Webroots ohne `/` am Ende, z. B. `https://termine.example.de` |
+| `PB_TRUSTED_HOSTS` | `trusted_hosts` | `localhost, 127.0.0.1, [::1]` | Nur bei leerer Adresse: angenommene Hostnamen ohne `http://` und Port, z. B. für einen Test im eigenen Netz. Andere Aufrufe beantwortet PlanBar mit HTTP 503. Eine eigene Liste ersetzt die Vorgabe; im Docker-Image braucht der Healthcheck `127.0.0.1` |
+| `PB_TIMEZONE` | `timezone` | `Europe/Berlin` | Zeitzone für Termine, Kalender und Container |
+| `PB_BLOCK_OTHER_EVENT_TYPES` | `block_other_event_types` | `true` | Eine Buchung sperrt die Zeit auch in allen anderen Aktionen derselben Person. `false` = Aktionen laufen parallel (z. B. getrennte Räume oder Teams), dann sperrt nur der Kalender |
+| `PB_ADMIN_USER` | `admin.user` | `admin` | Anmeldename der Nutzerverwaltung |
+| `PB_ADMIN_PASSWORD_HASH` | `admin.password_hash` | – | Hash aus `php bin/admin-hash.php`, in der `.env` in 'einfachen Anführungszeichen' |
+| `PB_SECRET_KEY` | `secret_key` | – | **Pflicht.** Verschlüsselt die Kalender-Passwörter der Mitarbeiter und die Schlüssel der Online-Zahlung. Erzeugen mit `openssl rand -base64 32`, danach nie mehr ändern, sonst müssen alle ihr App-Passwort neu eintragen |
+| `PB_MAIL_TEST_MODE` | `mail.test_mode` | `true` | `true` = Mails nur unter `var/mails/` ablegen, nichts versenden (Mail-Protokoll in der Nutzerverwaltung) |
+| `PB_MAIL_SENDER`, `PB_MAIL_SENDER_NAME` | `mail.sender`, `mail.sender_name` | `termine@example.invalid`, `PlanBar` | Absender; der Name wird durch den Firmennamen ersetzt, sobald einer gesetzt ist |
+| `PB_SMTP_HOST`, `PB_SMTP_PORT`, `PB_SMTP_SECURITY`, `PB_SMTP_USER`, `PB_SMTP_PASSWORD` | `mail.smtp_host` usw. | –, `587`, `tls` | SMTP-Versand (`tls` = STARTTLS, `ssl`, `none`). Ohne Host gilt PHP `mail()` (Webhosting). Im Container nötig, dort gibt es kein `mail()` |
+| `PB_EMBED_ALLOWED` | `embed_allowed` | – | Optional, normalerweise leer: zusätzliche Adressen (durch Komma getrennt), unter denen Terminplaner und Nutzerverwaltung eingebettet werden dürfen. Üblich ist die Einstellung in der Nutzerverwaltung. Öffentliche Buchungsseiten dürfen immer überall eingebettet werden |
+| `PB_CALDAV_USER`, `PB_CALDAV_PASSWORD` | `caldav.user`, `caldav.password` | – | Optional, normalerweise leer: zentraler CalDAV-Zugang für Mitarbeiter ohne eigenen |
+| `PB_STRIPE_SECRET_KEY`, `PB_STRIPE_WEBHOOK_SECRET`, `PB_SEVDESK_TOKEN` | `payments.stripe_key`, `payments.stripe_webhook_secret`, `payments.sevdesk_token` | – | Optional, normalerweise leer: Online-Zahlung und Rechnung. Üblich ist die Eingabe in der Nutzerverwaltung (verschlüsselt). Hier gesetzt haben sie Vorrang und sind dort gesperrt |
+| `PB_COMPANY`, `PB_LOGO_URL`, `PB_COLOR`, `PB_CONTACT_NOTE`, `PB_FOOTER`, `PB_IMPRINT_URL`, `PB_PRIVACY_URL`, `PB_OVERVIEW` | `presets.company` usw. | – | Vorgaben für die Einstellungen der Nutzerverwaltung (Farbe als `#rrggbb`, Zeilenumbrüche als `\n`, `PB_OVERVIEW`: Startseite listet alle aktiven Aktionen) |
+| `PB_PORT` | – | `8080` | Nur `docker-compose.yml` in der Repo-Wurzel: Port auf dem Host |
+| `PROXY_NETWORK` | – | `proxy` | Nur `deploy/docker-compose.yml`: Docker-Netz des Reverse Proxy |
+
+`config.php` liegt neben `src/`, nicht im Webroot und nicht im Repo. Nach Änderungen an der `.env` den Container neu erstellen (`docker compose up -d` bzw. `deploy/hetzner-deploy.sh restart`).
 
 **Vorgaben und Nutzerverwaltung:** Ein in der Nutzerverwaltung gespeicherter Wert hat immer Vorrang. Bleibt ein Feld dort leer, gilt die Vorgabe aus der Umgebung bzw. `config.php`. Wer alles über die Oberfläche pflegen will, lässt `PB_COMPANY` usw. leer.
 
@@ -230,9 +233,9 @@ PlanBar braucht je Mitarbeiter einen CalDAV-Kalender mit Schreibrecht. Für Next
 1. Optional einen eigenen Kalender für Online-Buchungen anlegen, z. B. „Termine Online“. Der normale Kalender geht auch.
 2. *Persönliche Einstellungen → Sicherheit → Neues App-Passwort erstellen*, Name z. B. „Terminplaner“.
 3. CalDAV-Adresse des Kalenders kopieren: Kalender-App → „…“ am Kalender → *Interne Adresse kopieren*. Das Format ist `https://<host>/remote.php/dav/calendars/<benutzer>/<kalender>/`.
-4. Im Terminplaner unter *Profil* den Nextcloud-Benutzernamen und das App-Passwort eintragen und die Kalender-Adresse in der Aktion.
+4. Im Terminplaner unter *Profil → Kalender (CalDAV)* die Kalender-Adresse, den Nextcloud-Benutzernamen und das App-Passwort eintragen und mit *Speichern und testen* prüfen. Weitere Kalender, die nur belegte Zeiten liefern (z. B. der persönliche), kommen ins Feld darunter.
 
-Andere CalDAV-Server funktionieren genauso: Benutzername und Passwort (bzw. App-Passwort) ins Profil, die CalDAV-Adresse des Kalenders in die Aktion.
+Andere CalDAV-Server funktionieren genauso. Neue Aktionen nutzen automatisch den Kalender aus dem Profil.
 
 Optional: App **Externe Seiten** (External sites) installieren und `https://termine.example.de/planer/` für die Mitarbeiter eintragen, `https://termine.example.de/admin/` nur für die Verwaltung. Damit der Browser die Seiten im Rahmen anzeigt, in der Nutzerverwaltung unter *Einstellungen → Einbetten erlaubt für* die Adresse der Nextcloud eintragen, z. B. `https://cloud.example.de`.
 
@@ -249,7 +252,7 @@ Optional: App **Externe Seiten** (External sites) installieren und `https://term
 4. Das PHP muss `termine/var/` beschreiben können. Der Ordner wird beim ersten Aufruf angelegt.
 5. `https://termine.example.de/admin/` öffnen und unter *Einstellungen* Firmenname, Kontakthinweis und Datenschutz-Link eintragen. Danach *Testmail senden*.
 6. Unter *Mitarbeiter* die Konten anlegen. Die angezeigten Zugangsdaten (Adresse, E-Mail-Adresse als Anmeldename, vorläufiges Passwort) an die Mitarbeiter weitergeben.
-7. Die Mitarbeiter melden sich unter `/planer/` an, setzen ein eigenes Passwort, hinterlegen im Profil ihren Kalender-Zugang und legen ihre erste Aktion an.
+7. Die Mitarbeiter melden sich unter `/planer/` an, setzen ein eigenes Passwort, hinterlegen im Profil ihren Kalender und den Zugang dazu und legen ihre erste Aktion an.
 
 Zugangsdaten gehören nur in `config.php` bzw. `.env`, nie ins Repo (beide stehen in `.gitignore`).
 
@@ -257,7 +260,7 @@ Zugangsdaten gehören nur in `config.php` bzw. `.env`, nie ins Repo (beide stehe
 
 - **Terminplaner/Nutzerverwaltung im iframe**: Die Sitzung nutzt bei HTTPS das Cookie-Attribut `SameSite=None`. Browser, die Cookies von Drittseiten grundsätzlich sperren (Safari, Firefox im strengen Modus), lassen die Anmeldung in „Externe Seiten“ trotzdem scheitern. Dann die Seite in einem neuen Tab öffnen. Am wenigsten Probleme gibt es mit einer Subdomain derselben Domain wie die einbettende Seite (z. B. Nextcloud).
 - **Termine im Kalender verschieben oder löschen**: Bei Einzelterminen (1 Platz) zählt die Kalenderbelegung. Wer einen gebuchten Termin im Kalender verschiebt, blockiert die neue Zeit. Die alte Zeit bleibt aber gesperrt, solange die Buchung im Admin-Bereich nicht abgesagt ist. Absagen deshalb über den Admin-Bereich machen, damit auch der Kunde informiert wird.
-- **Mitarbeiter löschen**: Seine Aktionen samt Buchungen gehen an einen anderen Mitarbeiter. Neue Kalendereinträge laufen dann über dessen Kalender-Zugang, die Kalender-Adressen der Aktionen also ggf. anpassen. Wer nur vorübergehend nicht arbeitet, wird besser gesperrt.
+- **Mitarbeiter löschen**: Seine Aktionen samt Buchungen gehen an einen anderen Mitarbeiter. Neue Termine kommen dann in dessen Kalender aus dem Profil (bei Aktionen mit eigenem Kalender weiter in diesen, aber über den Zugang des neuen Mitarbeiters). Schon eingetragene Termine bleiben, wo sie sind, und werden bei einer Absage dort entfernt. Wer nur vorübergehend nicht arbeitet, wird besser gesperrt.
 - **Bestehende Aktionen ohne Mitarbeiter** (aus der Zeit vor der Nutzerverwaltung) zeigt die Nutzerverwaltung an und ordnet sie einem Mitarbeiter zu.
 - **Mehrere Plätze je Termin**: Dann zählen die Buchungen in der Datenbank. Die eigenen Kalendereinträge der Aktion blockieren in diesem Fall nicht.
 
@@ -272,7 +275,7 @@ Statt Webhosting läuft die Anwendung als einzelner Container (PHP 8.3 + Apache)
 | `deploy/docker-compose.yml` | Container `planbar` und `planbar-worker` (Hintergrundlauf der Online-Zahlung, jede Minute), Volume `planbar-data` (SQLite, Log), Einstellungen per `env_file` aus `.env`, Netz des Proxys |
 | `deploy/config.env.php`, `deploy/env.example` | `config.php` im Image liest alle Einstellungen aus Umgebungsvariablen (`PB_…`); Vorlage für die `.env` |
 | `deploy/hetzner-deploy.sh` | Einrichten, Ausliefern, Zurückrollen, Neustart, Status, Umzug von Version 1, per SSH vom eigenen Rechner aus |
-| `deploy/hetzner.example.sh` | Vorlage für `deploy/hetzner.sh` (SSH-Ziel, Verzeichnis, Stand). Enthält keine Passwörter |
+| `deploy/hetzner.example.sh` | Vorlage für `deploy/hetzner.sh` (nicht im Repo): SSH-Ziel (Eintrag aus `~/.ssh/config` oder `user@host`), Verzeichnis auf dem VPS, auszuliefernder Stand `DEPLOY_REF` (Standard `origin/main`; ist das Git-Remote vom eigenen Rechner aus nicht erreichbar, `main` für den lokalen Stand). Enthält keine Passwörter, die Anmeldung läuft über den SSH-Schlüssel |
 
 Auf dem VPS entsteht unter `VPS_DIR` (Standard `/root/planbar`):
 
@@ -315,6 +318,8 @@ docker exec planbar php bin/backup.php /tmp/b.sqlite    # Sicherung von Hand
 
 Datenbank-Migrationen laufen beim ersten Seitenaufruf nach dem Deploy automatisch.
 
+**Update auf 2.2 (Kalender im Profil, Felder per Ziehen sortieren):** Die Datenbank wird auf Schema 9 gehoben. Dabei wandert je Mitarbeiter der Kalender seiner zuletzt angelegten aktiven Aktion ins Profil. Aktionen mit genau diesem Kalender nutzen danach das Profil, Aktionen mit abweichendem Kalender behalten ihn als „eigenen Kalender“, Aktionen ohne Kalender bleiben ohne. Die CSS-Klassen und -Variablen der Seiten heißen jetzt englisch (z. B. `.card` statt `.karte`, `--accent` statt `--akzent`). Eigenes CSS in gespeicherten Vorlagen wird automatisch übersetzt, CSS außerhalb von PlanBar muss von Hand angepasst werden. Für Kunden ändert sich nichts.
+
 **Update auf 2.1 (Online-Zahlung):** `deploy/hetzner-deploy.sh` wie gewohnt. Dabei kommt der Container `planbar-worker` dazu, die Datenbank wird auf Schema 7 gehoben. Ohne Stripe-Schlüssel ändert sich für Besucher nichts. Danach die Schritte unter *Online-Zahlung und Rechnung* in der Nutzerverwaltung.
 
 **Umzug eines Servers von Version 1** (Container `terminbuchung`, Ordner `/root/terminbuchung`):
@@ -328,7 +333,8 @@ Alter Ordner, Container und Volume bleiben unverändert. Zurück geht es mit `do
 
 ## Entwicklung
 
-- Unit-Tests: `php tests/run.php` (ohne Abhängigkeiten).
+- Aufbau, Datenmodell, Abläufe und die Gründe hinter einzelnen Lösungen: [docs/entwicklung.md](docs/entwicklung.md). Im Code stehen keine erklärenden Kommentare, Bezeichner sind englisch.
+- Tests: `php tests/run.php` (die Datenbank-Szenarien brauchen `pdo_sqlite`).
 - Lokal starten: `php -S localhost:8000 -t public` (braucht `pdo_sqlite`) oder `docker compose up -d --build`.
 
 ## Lizenz

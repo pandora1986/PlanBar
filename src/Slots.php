@@ -1,15 +1,13 @@
 <?php
 declare(strict_types=1);
 
-/** Berechnet buchbare Termine aus Zeitfenstern, belegten Kalenderzeiten und vorhandenen Buchungen. */
 final class Slots
 {
     /**
-     * @param array $aktion     Zeile aus „aktionen“ (dauer, raster, puffer in Minuten; vorlauf in Stunden; plaetze)
-     * @param list<array> $fenster  Zeilen aus „zeitfenster“ (date_from/bis Y-m-d, time_from/bis H:i, wochentage „12345“)
-     * @param list<array{0:int,1:int}> $belegt   blockierende Zeiträume (Kalender), komplett gesperrt
-     * @param list<array{0:int,1:int}> $gebucht  eigene Buchungen, zählen gegen „plaetze“
-     * @return array<int, array{beginn:int,ende:int,frei:int}> nach Beginn sortiert, Schlüssel = Beginn
+     * @param list<array> $window
+     * @param list<array{0:int,1:int}> $busy
+     * @param list<array{0:int,1:int}> $booked
+     * @return array<int, array{start:int,end:int,free:int}>
      */
     public static function calculate(array $eventType, array $window, array $busy, array $booked, int $now, DateTimeZone $tz): array
     {
@@ -49,10 +47,7 @@ final class Slots
         return $slots;
     }
 
-    /**
-     * Ein Zeitfenster in konkrete Tageszeiträume zerlegen.
-     * @return list<array{0:int,1:int}>
-     */
+    /** @return list<array{0:int,1:int}> */
     public static function dayWindows(array $f, DateTimeZone $tz): array
     {
         $day = DateTimeImmutable::createFromFormat('!Y-m-d', (string) $f['date_from'], $tz);
@@ -78,7 +73,6 @@ final class Slots
         return $list;
     }
 
-    /** Gesamtzeitraum aller Fenster (für die Kalenderabfrage) oder null. */
     public static function period(array $window, DateTimeZone $tz): ?array
     {
         $min = null;
@@ -92,7 +86,6 @@ final class Slots
         return $min === null ? null : [$min, $max];
     }
 
-    /** „8:00“, „08:00“, „17:30“, „24:00“ → [h, m] */
     public static function timeOfDay(string $s): ?array
     {
         if (!preg_match('/^(\d{1,2}):(\d{2})(?::\d{2})?$/', trim($s), $m)) {
