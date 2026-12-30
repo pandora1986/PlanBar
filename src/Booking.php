@@ -30,11 +30,37 @@ final class Booking
         return str_starts_with($uid, self::uidPrefix($eventType)) || str_starts_with($uid, 'tb-' . (int) $eventType['id'] . '-');
     }
 
+    public const CALENDAR_MODES = ['profile', 'none', 'own'];
+
+    /**
+     * Kalender einer Aktion: aus dem Profil des Mitarbeiters (Standard), keiner, oder ein eigener nur für diese Aktion.
+     * @return array{0:string,1:string} [Zielkalender, weitere Kalender (eine Adresse pro Zeile)]
+     */
+    public static function calendarSource(array $eventType): array
+    {
+        $mode = (string) ($eventType['calendar_mode'] ?? 'profile');
+        if ($mode === 'own') {
+            return [trim((string) $eventType['calendar_url']), (string) $eventType['conflict_urls']];
+        }
+        if ($mode !== 'profile' || ($eventType['kind'] ?? 'appointment') !== 'appointment' || empty($eventType['user_id'])) {
+            return ['', ''];
+        }
+        $user = User::find((int) $eventType['user_id']);
+        return $user ? [trim((string) $user['calendar_url']), (string) $user['conflict_urls']] : ['', ''];
+    }
+
+    /** Kalender, in den gebuchte Termine eingetragen werden ('' = keiner). */
+    public static function targetCalendar(array $eventType): string
+    {
+        return self::calendarSource($eventType)[0];
+    }
+
     /** @return list<string> Zielkalender zuerst, dann weitere Konfliktkalender */
     public static function calendar(array $eventType): array
     {
+        [$target, $others] = self::calendarSource($eventType);
         $urls = [];
-        foreach (array_merge([(string) $eventType['calendar_url']], preg_split('/\R/', (string) $eventType['conflict_urls'])) as $u) {
+        foreach (array_merge([$target], preg_split('/\R/', $others)) as $u) {
             $u = trim($u);
             if ($u !== '' && !in_array($u, $urls, true)) {
                 $urls[] = $u;
@@ -141,11 +167,13 @@ final class Booking
     /** Termin in den CalDAV-Kalender schreiben; Ergebnis steht in calendar_status. */
     public static function toCalendar(array $booking, array $eventType): bool
     {
-        $url = trim((string) $eventType['calendar_url']);
+        $url = self::targetCalendar($eventType);
         if ($url === '') {
-            Db::update('bookings', (int) $booking['id'], ['calendar_status' => 'off']);
+            Db::update('bookings', (int) $booking['id'], ['calendar_status' => 'off', 'calendar_url' => '']);
             return true;
         }
+        // Merken, wo der Termin steht: eine Absage entfernt ihn dort, auch wenn der Kalender im Profil inzwischen ein anderer ist
+        Db::update('bookings', (int) $booking['id'], ['calendar_url' => $url]);
         try {
             CalDav::forEventType($eventType, $url)->create($booking['uid'], Ical::calendar([
                 'uid' => $booking['uid'],
@@ -191,7 +219,7 @@ final class Booking
     {
         Db::update('bookings', (int) $booking['id'], ['status' => 'cancelled', 'cancelled' => time()]);
         Payments::onCancel($booking, $refund);
-        $url = trim((string) $eventType['calendar_url']);
+        $url = trim((string) ($booking['calendar_url'] ?? '')) ?: self::targetCalendar($eventType);
         if ($url !== '' && $booking['calendar_status'] !== 'off') {
             try {
                 CalDav::forEventType($eventType, $url)->delete($booking['uid']);

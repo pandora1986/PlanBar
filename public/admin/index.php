@@ -451,6 +451,8 @@ if ($s === 'users' && (isset($_GET['id']) || isset($GLOBALS['form']) || isset($_
             . '<table class="liste status"><tbody>'
             . '<tr><th>Letzte Anmeldung</th><td>' . ($full['last_login'] ? date('d.m.Y H:i', (int) $full['last_login']) : 'noch nie') . '</td></tr>'
             . '<tr><th>Passwort</th><td>' . ((int) $full['must_change_password'] ? '<span class="marke-grau">vorläufig – Wechsel ausstehend</span>' : '<span class="marke-gruen">selbst gewählt</span>') . '</td></tr>'
+            . '<tr><th>Kalender</th><td>' . ($full['calendar_url'] !== '' ? e($full['calendar_url']) : '<span class="marke-grau">keiner eingetragen</span>')
+            . ($full['conflict_urls'] !== '' ? '<br><span class="gedimmt">+ ' . count(array_filter(array_map('trim', preg_split('/\R/', $full['conflict_urls'])))) . ' weitere(r) für belegte Zeiten</span>' : '') . '</td></tr>'
             . '<tr><th>Kalender-Zugang</th><td>' . ($full['caldav_user'] !== '' ? '<span class="marke-gruen">hinterlegt</span> für <strong>' . e($full['caldav_user']) . '</strong>' : '<span class="marke-grau">nicht hinterlegt</span>') . '</td></tr>'
             . '</tbody></table>'
             . '<form method="post" action="?s=users" class="leiste-einfach">' . csrf_field() . '<input type="hidden" name="id" value="' . $id . '">'

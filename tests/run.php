@@ -293,7 +293,7 @@ if (!extension_loaded('pdo_sqlite')) {
     check('Migration: Datei heißt planbar.sqlite', [is_file("$tmp/planbar.sqlite"), is_file("$tmp/termine.sqlite")], [true, false]);
     $new = new PDO("sqlite:$tmp/planbar.sqlite");
     $col = fn (string $sql) => $new->query($sql)->fetchAll(PDO::FETCH_COLUMN);
-    check('Migration: Version', (int) $new->query('PRAGMA user_version')->fetchColumn(), 7);
+    check('Migration: Version', (int) $new->query('PRAGMA user_version')->fetchColumn(), 8);
     check('Migration: Tabellen', $col("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"),
         ['bookings', 'event_types', 'events', 'fields', 'payments', 'settings', 'sevdesk_contacts', 'stripe_events', 'templates', 'throttle', 'time_windows', 'users']);
     check('Migration: bestehende Aktionen sind Terminaktionen', $col('SELECT DISTINCT kind FROM event_types'), ['appointment']);
@@ -318,13 +318,59 @@ if (!extension_loaded('pdo_sqlite')) {
     check('Migration: zweiter Start ändert nichts', $openDb($tmp), [0, '']);
     $removeDir($tmp);
 
+    // Version 8: Kalender wandern ins Profil. Ausgangslage: Datenbank auf Version 7 (Spalten von 8 wieder entfernt)
+    $tmp = sys_get_temp_dir() . '/pb-mig8-' . bin2hex(random_bytes(4));
+    mkdir($tmp);
+    $openDb($tmp);
+    $db = new PDO("sqlite:$tmp/planbar.sqlite");
+    $db->exec(<<<'SQL'
+        ALTER TABLE users DROP COLUMN calendar_url;
+        ALTER TABLE users DROP COLUMN conflict_urls;
+        ALTER TABLE event_types DROP COLUMN calendar_mode;
+        ALTER TABLE bookings DROP COLUMN calendar_url;
+        INSERT INTO users (id, username, name) VALUES (1, 'a@example.invalid', 'A'), (2, 'b@example.invalid', 'B'), (3, 'c@example.invalid', 'C');
+        INSERT INTO event_types (id, slug, title, user_id, active, kind, calendar_url, conflict_urls) VALUES
+            (3, 'abweichend', 'Y', 1, 1, 'appointment', 'https://k.example/y/', ''),
+            (4, 'ohne', 'ohne', 1, 1, 'appointment', '', ''),
+            (5, 'neueste-aktive', 'X', 1, 1, 'appointment', 'https://k.example/x/', 'https://k.example/privat/'),
+            (6, 'inaktiv', 'X inaktiv', 1, 0, 'appointment', 'https://k.example/x/', 'https://k.example/privat/'),
+            (7, 'nur-belegt', 'B', 2, 1, 'appointment', '', 'https://k.example/b/'),
+            (8, 'veranstaltung', 'V', 1, 1, 'event', '', ''),
+            (9, 'ohne-b', 'ohne B', 2, 1, 'appointment', '', '');
+        INSERT INTO bookings (id, event_type_id, start, end, name, email, uid, token, calendar_status, created) VALUES
+            (1, 5, 1, 2, 'K', 'k@example.invalid', 'u1', 't1', 'ok', 0),
+            (2, 4, 1, 2, 'K', 'k@example.invalid', 'u2', 't2', 'off', 0);
+        PRAGMA user_version = 7;
+        SQL);
+    $db = null;
+    check('Migration v8: läuft ohne Fehler', $openDb($tmp), [0, '']);
+    $db = new PDO("sqlite:$tmp/planbar.sqlite");
+    check('Migration v8: Profil bekommt den Kalender der neuesten aktiven Aktion',
+        $db->query('SELECT id, calendar_url, conflict_urls FROM users ORDER BY id')->fetchAll(PDO::FETCH_NUM),
+        [[1, 'https://k.example/x/', 'https://k.example/privat/'], [2, '', ''], [3, '', '']]);
+    check('Migration v8: Aktionen (gleich → Profil, abweichend → eigener, ohne → keiner)',
+        $db->query('SELECT id, calendar_mode, calendar_url, conflict_urls FROM event_types ORDER BY id')->fetchAll(PDO::FETCH_NUM), [
+            [3, 'own', 'https://k.example/y/', ''],
+            [4, 'none', '', ''],
+            [5, 'profile', '', ''],
+            [6, 'profile', '', ''],
+            [7, 'own', '', 'https://k.example/b/'],
+            [8, 'none', '', ''],
+            [9, 'profile', '', ''],
+        ]);
+    check('Migration v8: Buchungen merken sich ihren Kalender', $db->query('SELECT calendar_url FROM bookings ORDER BY id')->fetchAll(PDO::FETCH_COLUMN),
+        ['https://k.example/x/', '']);
+    $db = null;
+    check('Migration v8: zweiter Start ändert nichts', $openDb($tmp), [0, '']);
+    $removeDir($tmp);
+
     // Neue Installation: Schema Version 5 und die beiden Beispiel-Vorlagen
     $tmp = sys_get_temp_dir() . '/pb-neu-' . bin2hex(random_bytes(4));
     mkdir($tmp);
     check('Neue Datenbank: läuft ohne Fehler', $openDb($tmp), [0, '']);
     $new = new PDO("sqlite:$tmp/planbar.sqlite");
     check('Neue Datenbank: Version und Vorlagen', [(int) $new->query('PRAGMA user_version')->fetchColumn(),
-        (int) $new->query('SELECT COUNT(*) FROM templates')->fetchColumn()], [7, 2]);
+        (int) $new->query('SELECT COUNT(*) FROM templates')->fetchColumn()], [8, 2]);
     $new = null;
     $removeDir($tmp);
 }
@@ -456,6 +502,13 @@ if (!extension_loaded('pdo_sqlite')) {
 } else {
     exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/events_db.php') . ' 2>&1', $eventOutput, $eventRc);
     check('Veranstaltungs-Szenario (tests/events_db.php)', [$eventRc, implode("\n", $eventOutput)], [0, '']);
+}
+
+if (!extension_loaded('pdo_sqlite')) {
+    echo "(Kalender-Szenario übersprungen: pdo_sqlite fehlt in diesem PHP)\n";
+} else {
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/calendar_db.php') . ' 2>&1', $calOutput, $calRc);
+    check('Kalender-Szenario (tests/calendar_db.php)', [$calRc, implode("\n", $calOutput)], [0, '']);
 }
 
 echo ($errors === 0 ? "✓ alle $count Prüfungen bestanden\n" : "$errors von $count Prüfungen fehlgeschlagen\n");

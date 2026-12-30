@@ -16,6 +16,11 @@ $userId = $user ? (int) $user['id'] : Db::insert('users', [
     'password_hash' => '', 'must_change_password' => 1, 'active' => 1, 'created' => time(),
 ]);
 
+// Kalender gehört ins Profil des Mitarbeiters
+if (($argv[1] ?? '') !== '' && (string) Db::value('SELECT calendar_url FROM users WHERE id = ?', [$userId]) === '') {
+    Db::update('users', $userId, ['calendar_url' => $argv[1]]);
+}
+
 if (Db::value('SELECT 1 FROM event_types WHERE slug = ?', ['demo'])) {
     Db::execute("UPDATE event_types SET user_id = ? WHERE slug = 'demo' AND user_id IS NULL", [$userId]);
     echo "Aktion „demo“ existiert bereits.\n";
@@ -45,7 +50,7 @@ $id = Db::insert('event_types', [
     'lead_time' => 12,
     'seats' => 1,
     'cancel_hours' => 24,
-    'calendar_url' => $argv[1] ?? '',
+    'calendar_mode' => 'profile',
     'notification' => 'verwaltung@example.invalid',
     'confirmation' => 'Bitte halten Sie Ihren Mietvertrag bereit.',
     'active' => 1,

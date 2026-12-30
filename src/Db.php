@@ -53,6 +53,65 @@ final class Db
         if ($version < 7) {
             self::addPayments($pdo);
         }
+        if ($version < 8) {
+            self::moveCalendarToUsers($pdo);
+        }
+    }
+
+    /**
+     * Version 8: Kalender-Adressen gehören in das Profil des Mitarbeiters (users.calendar_url/conflict_urls), nicht mehr
+     * in jede Aktion. event_types.calendar_mode: 'profile' = Kalender aus dem Profil, 'none' = kein Kalender,
+     * 'own' = eigener Kalender nur für diese Aktion (event_types.calendar_url/conflict_urls).
+     * Übernahme: Je Mitarbeiter wird der Kalender seiner zuletzt angelegten aktiven Aktion das Profil. Aktionen mit genau
+     * diesem Kalender nutzen danach das Profil, abweichende behalten ihren eigenen, Aktionen ohne Kalender bleiben ohne.
+     * bookings.calendar_url merkt sich, in welchen Kalender ein Termin eingetragen wurde (für das spätere Entfernen).
+     */
+    private static function moveCalendarToUsers(PDO $pdo): void
+    {
+        // Web und Worker starten nach einem Deploy gleichzeitig: nur einer stellt um
+        $pdo->exec('BEGIN IMMEDIATE');
+        try {
+            if ((int) $pdo->query('PRAGMA user_version')->fetchColumn() < 8) {
+                self::moveCalendarSteps($pdo);
+            }
+            $pdo->exec('COMMIT');
+        } catch (Throwable $e) {
+            $pdo->exec('ROLLBACK');
+            throw $e;
+        }
+    }
+
+    private static function moveCalendarSteps(PDO $pdo): void
+    {
+        $pdo->exec(<<<'SQL'
+            ALTER TABLE users ADD COLUMN calendar_url TEXT NOT NULL DEFAULT '';
+            ALTER TABLE users ADD COLUMN conflict_urls TEXT NOT NULL DEFAULT '';
+            ALTER TABLE event_types ADD COLUMN calendar_mode TEXT NOT NULL DEFAULT 'profile';
+            ALTER TABLE bookings ADD COLUMN calendar_url TEXT NOT NULL DEFAULT '';
+            UPDATE bookings SET calendar_url = COALESCE((SELECT a.calendar_url FROM event_types a WHERE a.id = bookings.event_type_id), '')
+                WHERE calendar_status <> 'off';
+            UPDATE event_types SET calendar_mode = 'none' WHERE kind <> 'appointment';
+            SQL);
+        $source = $pdo->prepare("SELECT calendar_url, conflict_urls FROM event_types
+            WHERE user_id = ? AND kind = 'appointment' AND calendar_url <> '' ORDER BY active DESC, id DESC LIMIT 1");
+        foreach ($pdo->query('SELECT id FROM users')->fetchAll(PDO::FETCH_COLUMN) as $userId) {
+            $source->execute([$userId]);
+            $c = $source->fetch(PDO::FETCH_ASSOC);
+            if (!$c) {
+                continue;
+            }
+            $pdo->prepare('UPDATE users SET calendar_url = ?, conflict_urls = ? WHERE id = ?')
+                ->execute([$c['calendar_url'], $c['conflict_urls'], $userId]);
+            // Aktionen, die bisher bewusst ohne Kalender liefen, bleiben ohne (sonst kämen ihre Termine jetzt in den Kalender)
+            $pdo->prepare("UPDATE event_types SET calendar_mode = 'none' WHERE user_id = ? AND kind = 'appointment'
+                AND calendar_url = '' AND conflict_urls = ''")->execute([$userId]);
+            $pdo->prepare("UPDATE event_types SET calendar_url = '', conflict_urls = '' WHERE user_id = ? AND kind = 'appointment'
+                AND calendar_url = ? AND conflict_urls = ?")->execute([$userId, $c['calendar_url'], $c['conflict_urls']]);
+        }
+        $pdo->exec(<<<'SQL'
+            UPDATE event_types SET calendar_mode = 'own' WHERE kind = 'appointment' AND (calendar_url <> '' OR conflict_urls <> '');
+            PRAGMA user_version = 8;
+            SQL);
     }
 
     /**

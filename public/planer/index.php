@@ -98,29 +98,46 @@ if ($s === 'profile' && $post) {
     } elseif (isset($_POST['caldav']) || isset($_POST['test_caldav'])) {
         $user = trim((string) ($_POST['caldav_user'] ?? ''));
         $password = trim((string) ($_POST['caldav_password'] ?? ''));
-        if (!User::encryptionReady()) {
-            message('fehler', 'Der Kalender-Zugang kann nicht gespeichert werden: In config.php fehlt der „secret_key“. Bitte an die Verwaltung wenden.');
-        } elseif ($user === '') {
-            message('fehler', 'Bitte den Benutzernamen für den Kalender angeben.');
-        } elseif ($password === '' && $me['caldav_password'] === '') {
-            message('fehler', 'Bitte ein App-Passwort angeben.');
+        $target = trim((string) ($_POST['calendar_url'] ?? ''));
+        $others = trim(str_replace("\r\n", "\n", (string) ($_POST['conflict_urls'] ?? '')));
+        $global = (string) config()['caldav']['user'] !== '';
+        $errors = calendar_url_errors($target, $others);
+        if ($user === '' && ($password !== '' || $me['caldav_user'] !== '')) {
+            $errors[] = 'Bitte den Benutzernamen für den Kalender angeben.';
+        } elseif ($user !== '' && $password === '' && $me['caldav_password'] === '') {
+            $errors[] = 'Bitte ein App-Passwort angeben.';
+        } elseif ($user !== '' && !User::encryptionReady()) {
+            $errors[] = 'Der Kalender-Zugang kann nicht gespeichert werden: In config.php fehlt der „secret_key“. Bitte an die Verwaltung wenden.';
+        }
+        if ($errors) {
+            foreach ($errors as $f) {
+                message('fehler', $f);
+            }
+            $_SESSION['calendar_form'] = ['calendar_url' => $target, 'conflict_urls' => $others, 'caldav_user' => $user];
         } else {
-            $data = ['caldav_user' => $user];
-            if ($password !== '') {
-                $data['caldav_password'] = User::encrypt($password);
+            $data = ['calendar_url' => $target, 'conflict_urls' => $others];
+            if ($user !== '') {
+                $data['caldav_user'] = $user;
+                if ($password !== '') {
+                    $data['caldav_password'] = User::encrypt($password);
+                }
             }
             Db::update('users', ME, $data);
-            message('ok', 'Kalender-Zugang gespeichert.');
+            message('ok', 'Kalender gespeichert.');
+            if (($target !== '' || $others !== '') && $user === '' && !$global) {
+                message('warnung', 'Ohne Kalender-Zugang (Benutzername und App-Passwort) kann der Terminplaner die Kalender nicht erreichen.');
+            }
             if (isset($_POST['test_caldav'])) {
-                $url = (string) Db::value("SELECT calendar_url FROM event_types WHERE user_id = ? AND calendar_url <> '' ORDER BY active DESC, id DESC LIMIT 1", [ME]);
-                if ($url === '') {
-                    message('warnung', 'Zum Testen fehlt eine Kalender-Adresse. Tragen Sie sie in einer Aktion ein und nutzen Sie dort „Verbindung testen“.');
-                } else {
+                $urls = Booking::calendar(['calendar_mode' => 'own', 'calendar_url' => $target, 'conflict_urls' => $others]);
+                if (!$urls) {
+                    message('warnung', 'Zum Testen fehlt eine Kalender-Adresse.');
+                }
+                foreach ($urls as $i => $url) {
                     try {
                         $name = CalDav::forEventType(['user_id' => ME], $url)->validate();
-                        message('ok', 'Verbindung erfolgreich: Kalender „' . $name . '“ ist erreichbar und beschreibbar.');
+                        message('ok', ($i === 0 && $target !== '' ? 'Zielkalender' : 'Weiterer Kalender') . ' „' . $name . '“ ist erreichbar' . ($i === 0 && $target !== '' ? ' und beschreibbar.' : '.'));
                     } catch (Throwable $e) {
-                        message('fehler', 'Verbindungstest: ' . $e->getMessage());
+                        message('fehler', ($i === 0 && $target !== '' ? 'Zielkalender' : 'Weiterer Kalender') . ': ' . $e->getMessage());
                     }
                 }
             }
@@ -159,9 +176,17 @@ if ($s === 'profile') {
         . '</div>'
         . '<div class="leiste-einfach"><button class="knopf primaer" name="data" value="1">Speichern</button></div></form>';
 
-    $html .= '<form method="post" action="?s=profile" class="block">' . csrf_field() . '<h2>Kalender-Zugang (CalDAV)</h2>'
-        . '<p class="hilfe">Mit diesem Zugang liest der Terminplaner Ihre belegten Zeiten aus Ihrem CalDAV-Kalender und trägt gebuchte Termine dort ein. '
-        . 'Bei Nextcloud legen Sie dafür unter <em>Persönliche Einstellungen → Sicherheit</em> ein App-Passwort an („Neues App-Passwort erstellen“) und tragen es hier ein; Ihr normales Nextcloud-Passwort wird nicht benötigt. '
+    $form = ($_SESSION['calendar_form'] ?? []) + ['calendar_url' => $me['calendar_url'], 'conflict_urls' => $me['conflict_urls'], 'caldav_user' => $me['caldav_user']];
+    unset($_SESSION['calendar_form']);
+    $html .= '<form method="post" action="?s=profile" class="block">' . csrf_field() . '<h2>Kalender (CalDAV)</h2>'
+        . '<p class="hilfe">In Ihren Zielkalender trägt der Terminplaner gebuchte Termine ein. Einträge dort und in den weiteren Kalendern blockieren die Zeit, '
+        . 'damit niemand einen Termin bucht, an dem Sie schon verplant sind. Das gilt für alle Ihre Aktionen, außer Sie wählen in einer Aktion etwas anderes.</p>'
+        . '<div class="feld"><label for="calendar_url">CalDAV-Adresse des Zielkalenders</label><input id="calendar_url" name="calendar_url" value="' . e($form['calendar_url']) . '" placeholder="https://cloud.example.de/remote.php/dav/calendars/benutzer/termine/">'
+        . '<p class="hilfe">Bei Nextcloud: Kalender → „…“ beim Kalender → „Interne Adresse kopieren“. Leer lassen, wenn Termine nur hier gespeichert werden sollen.</p></div>'
+        . '<div class="feld"><label for="conflict_urls">Weitere Kalender, die belegte Zeiten liefern (optional, eine Adresse pro Zeile)</label><textarea id="conflict_urls" name="conflict_urls" rows="2">' . e($form['conflict_urls']) . '</textarea>'
+        . '<p class="hilfe">Zum Beispiel Ihr persönlicher Kalender. Daraus wird nur gelesen.</p></div>'
+        . '<h3>Zugang</h3>'
+        . '<p class="hilfe">Bei Nextcloud legen Sie unter <em>Persönliche Einstellungen → Sicherheit</em> ein App-Passwort an („Neues App-Passwort erstellen“) und tragen es hier ein; Ihr normales Nextcloud-Passwort wird nicht benötigt. '
         . 'Bei anderen CalDAV-Servern tragen Sie den dort vorgesehenen Benutzernamen und das Passwort bzw. App-Passwort ein.</p>';
     if (!User::encryptionReady()) {
         $html .= '<div class="meldung warnung">Die Speicherung ist noch nicht eingerichtet (in config.php fehlt der „secret_key“). Bitte wenden Sie sich an die Verwaltung.</div>';
@@ -169,11 +194,11 @@ if ($s === 'profile') {
     $html .= '<p>Status: ' . ($accessSaved
             ? '<span class="marke-gruen">hinterlegt</span> für Benutzer <strong>' . e($me['caldav_user']) . '</strong>'
             : ($global ? '<span class="marke-grau">nicht hinterlegt</span> – es wird der zentrale Zugang verwendet.' : '<span class="marke-rot">nicht hinterlegt</span> – Termine können nicht in den Kalender eingetragen werden.')) . '</p>'
-        . '<div class="raster2"><div class="feld"><label for="caldav_user">Benutzername</label><input id="caldav_user" name="caldav_user" value="' . e($me['caldav_user']) . '" autocomplete="off"></div>'
+        . '<div class="raster2"><div class="feld"><label for="caldav_user">Benutzername</label><input id="caldav_user" name="caldav_user" value="' . e($form['caldav_user']) . '" autocomplete="off"></div>'
         . '<div class="feld"><label for="caldav_password">Passwort bzw. App-Passwort</label><input type="password" id="caldav_password" name="caldav_password" autocomplete="new-password" placeholder="' . ($accessSaved ? '•••••••• (unverändert lassen)' : '') . '"><p class="hilfe">Wird verschlüsselt gespeichert und nie wieder angezeigt.</p></div></div>'
         . '<div class="leiste-einfach"><button class="knopf primaer" name="caldav" value="1">Speichern</button>'
         . '<button class="knopf" name="test_caldav" value="1">Speichern und testen</button>'
-        . ($accessSaved ? '<button class="knopf gefahr" name="remove_caldav" value="1" formnovalidate data-bestaetigen="Kalender-Zugang wirklich entfernen?">Zugang entfernen</button>' : '')
+        . ($accessSaved ? '<button class="knopf gefahr" name="remove_caldav" value="1" formnovalidate data-bestaetigen="Kalender-Zugang wirklich entfernen? Die Kalender-Adressen bleiben eingetragen.">Zugang entfernen</button>' : '')
         . '</div></form>';
     $html .= $passwordForm;
     admin_page('Profil', $html, 'profile');
@@ -237,7 +262,7 @@ function event_row(array $a): string
 
 const EVENT_TYPE_DEFAULTS = [
     'id' => 0, 'title' => '', 'slug' => '', 'intro' => '', 'location' => '', 'duration' => 30, 'interval' => 30, 'buffer' => 0,
-    'lead_time' => 12, 'seats' => 1, 'cancel_hours' => 24, 'calendar_url' => '', 'conflict_urls' => '', 'notification' => '',
+    'lead_time' => 12, 'seats' => 1, 'cancel_hours' => 24, 'calendar_mode' => 'profile', 'calendar_url' => '', 'conflict_urls' => '', 'notification' => '',
     'confirmation' => '', 'active' => 1, 'template_id' => null,
 ];
 
@@ -261,6 +286,18 @@ function template_select(int $selected): string
 }
 
 /** Kalender prüfen und Ergebnis als Meldungen liefern. */
+/** @return list<string> Fehlermeldungen zu Kalender-Adressen (Zielkalender und weitere, eine pro Zeile) */
+function calendar_url_errors(string $target, string $others): array
+{
+    $errors = [];
+    foreach (array_merge([$target], preg_split('/\R/', $others)) as $u) {
+        if (trim($u) !== '' && !preg_match('~^https?://\S+$~i', trim($u))) {
+            $errors[] = 'Ungültige Kalender-Adresse: ' . $u;
+        }
+    }
+    return $errors;
+}
+
 function test_calendar(array $eventType): array
 {
     $result = [];
@@ -276,7 +313,11 @@ function test_calendar(array $eventType): array
     }
     $urls = Booking::calendar($eventType);
     if (!$urls) {
-        $result[] = ['warnung', 'Keine Kalender-Adresse eingetragen: Termine werden nur hier gespeichert, nicht in einem Kalender.'];
+        $result[] = ['warnung', ($eventType['calendar_mode'] ?? 'profile') === 'profile'
+            ? 'In Ihrem Profil ist noch kein Kalender eingetragen: Termine werden nur hier gespeichert, nicht in einem Kalender.'
+            : 'Kein Kalender gewählt: Termine werden nur hier gespeichert, nicht in einem Kalender.'];
+    } elseif (Booking::targetCalendar($eventType) === '') {
+        $result[] = ['warnung', 'Kein Zielkalender: Kalender liefern belegte Zeiten, gebuchte Termine werden aber nicht eingetragen.'];
     }
     foreach ($urls as $i => $url) {
         try {
@@ -452,6 +493,10 @@ if ($s === 'event_type' && $post) {
         $a[$k] = (int) ($input[$k] ?? EVENT_TYPE_DEFAULTS[$k]);
     }
     $a['active'] = isset($input['active']) ? 1 : 0;
+    $a['calendar_mode'] = in_array($input['calendar_mode'] ?? '', Booking::CALENDAR_MODES, true) ? $input['calendar_mode'] : 'profile';
+    if ($a['calendar_mode'] !== 'own') {
+        $a['calendar_url'] = $a['conflict_urls'] = '';
+    }
     // Gelöschte oder unbekannte Vorlage = Standard-Aussehen
     $templateId = (int) ($input['template_id'] ?? 0);
     $a['template_id'] = $templateId > 0 && Db::value('SELECT 1 FROM templates WHERE id = ?', [$templateId]) ? $templateId : null;
@@ -513,10 +558,9 @@ if ($s === 'event_type' && $post) {
             $errors[] = "$label muss zwischen $min und $max liegen.";
         }
     }
-    foreach (array_merge([$a['calendar_url']], preg_split('/\R/', $a['conflict_urls'])) as $u) {
-        if (trim($u) !== '' && !preg_match('~^https?://\S+$~i', trim($u))) {
-            $errors[] = 'Ungültige Kalender-Adresse: ' . $u;
-        }
+    $errors = array_merge($errors, calendar_url_errors($a['calendar_url'], $a['conflict_urls']));
+    if ($a['calendar_mode'] === 'own' && trim($a['calendar_url']) === '' && trim($a['conflict_urls']) === '') {
+        $errors[] = 'Für „Eigener Kalender“ bitte eine Kalender-Adresse angeben oder „Kalender aus meinem Profil“ wählen.';
     }
     foreach (preg_split('/[\s,;]+/', $a['notification'], -1, PREG_SPLIT_NO_EMPTY) as $m) {
         if (!filter_var($m, FILTER_VALIDATE_EMAIL)) {
@@ -749,11 +793,20 @@ if ($s === 'event_type') {
     $html .= fields_block($fields, 'Name und E-Mail-Adresse werden immer abgefragt. Hier legen Sie weitere Felder an. Felder „Vor der Terminauswahl“ erscheinen auf einer eigenen Fragen-Seite vor dem Kalender (z. B. Art des Termins).');
 
     // Kalender & Benachrichtigung
-    $html .= '<section class="block"><h2>Kalender (CalDAV)</h2>'
-        . '<div class="feld"><label for="calendar_url">CalDAV-Adresse des Zielkalenders</label><input id="calendar_url" name="a[calendar_url]" value="' . e($a['calendar_url']) . '" placeholder="https://cloud.example.de/remote.php/dav/calendars/benutzer/termine/">'
-        . '<p class="hilfe">Gebuchte Termine werden hier eingetragen; vorhandene Einträge in diesem Kalender blockieren die Zeit. Ohne Adresse werden Termine nur in dieser Anwendung gespeichert.</p></div>'
+    $profileTarget = trim((string) $me['calendar_url']);
+    $mode = in_array($a['calendar_mode'] ?? '', Booking::CALENDAR_MODES, true) ? $a['calendar_mode'] : 'profile';
+    $radio = fn (string $value, string $label, string $help) => '<label class="wahl-option"><input type="radio" name="a[calendar_mode]" id="calendar_mode_' . $value . '" value="' . $value . '"'
+        . ($mode === $value ? ' checked' : '') . '><span><strong>' . $label . '</strong><br><span class="hilfe">' . $help . '</span></span></label>';
+    $html .= '<section class="block kalender-wahl"><h2>Kalender (CalDAV)</h2><div class="wahl">'
+        . $radio('profile', 'Kalender aus meinem Profil', $profileTarget !== ''
+            ? 'Gebuchte Termine kommen in <strong>' . e($profileTarget) . '</strong>, Einträge dort und in Ihren weiteren Kalendern blockieren die Zeit. Ändern unter <a href="?s=profile">Profil</a>.'
+            : 'Im <a href="?s=profile">Profil</a> ist noch kein Kalender eingetragen. Bis dahin werden Termine nur in dieser Anwendung gespeichert.')
+        . $radio('none', 'Kein Kalender', 'Termine werden nur in dieser Anwendung gespeichert, belegte Zeiten aus Kalendern werden nicht berücksichtigt.')
+        . $radio('own', 'Eigener Kalender nur für diese Aktion', 'Selten nötig, z. B. wenn diese Aktion einen gemeinsamen Kalender nutzt. Verbunden wird über Ihren Kalender-Zugang aus dem Profil.')
+        . '</div><div class="kalender-eigen">'
+        . '<div class="feld"><label for="calendar_url">CalDAV-Adresse des Zielkalenders</label><input id="calendar_url" name="a[calendar_url]" value="' . e($a['calendar_url']) . '" placeholder="https://cloud.example.de/remote.php/dav/calendars/benutzer/termine/"></div>'
         . '<div class="feld"><label for="conflict_urls">Weitere Kalender, die belegte Zeiten liefern (optional, eine Adresse pro Zeile)</label><textarea id="conflict_urls" name="a[conflict_urls]" rows="2">' . e($a['conflict_urls']) . '</textarea></div>'
-        . '<p class="hilfe">' . ($me['caldav_user'] !== '' ? 'Verbindung über Ihren Kalender-Benutzer <strong>' . e($me['caldav_user']) . '</strong>' : 'Noch kein eigener Kalender-Zugang hinterlegt') . ' (<a href="?s=profile">Profil</a>).</p>'
+        . '</div>'
         . '<button type="submit" name="calendar_test" value="1" class="knopf klein" formnovalidate>Verbindung testen</button>'
         . '</section>';
 
