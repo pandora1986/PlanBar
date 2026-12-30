@@ -92,8 +92,8 @@ Je bestätigter, bezahlter Buchung ohne fertige Rechnung:
    - Position „Teilnahme <Titel>, <Datum>“, Menge = Personen, Bruttopreis (`showNet=0`), Steuersatz aus der Konfiguration
    - `taxRule` = 1, `contactPerson` aus `GET /SevUser`, `paymentMethod` = Zahlungsart „Stripe/Online-Zahlung“ des Kontos
    - Anschriftsblock `address`, Anschrift am Kontakt mit der Kategorie **Rechnungsanschrift**. Die ID ist je Konto nachzuschlagen (`GET /Category?objectType=ContactAddress`), nicht fest einzutragen.
-   - Leistungsdatum (`deliveryDate`) = Rechnungsdatum. Den Veranstaltungstag nennt der Positionstext („Teilnahme <Titel> am <Datum>“). Eine Rechnung vom Typ `RE` mit Leistungsdatum *nach* dem Rechnungsdatum lehnt sevDesk ab („Use invoiceType AR instead“). Ob das steuerlich so passt oder eine Anzahlungsrechnung nötig ist, klärt die Steuerberatung (Abschnitt 7).
-   - Fußtext „Bereits bezahlt per Stripe am <Datum>. Vielen Dank.“ als HTML (`<br>` für Zeilenumbrüche, einfache `\n` fallen im PDF weg). sevDesk setzt selbst den Platzhalter `[%PAYPAL%]` davor. Im PDF erschien dabei nichts, das bleibt bei den ersten echten Rechnungen zu beobachten.
+   - Leistungsdatum (`deliveryDate`) = Rechnungsdatum. Den Veranstaltungstag nennt der Positionstext („Teilnahme <Titel> am <Datum>“). Eine Rechnung vom Typ `RE` mit Leistungsdatum *nach* dem Rechnungsdatum lehnt sevDesk ab („Use invoiceType AR instead“). So vom Betreiber festgelegt (30.12.2026).
+   - Fußtext „Bereits bezahlt per Stripe am <Datum>. Vielen Dank.“ als HTML (`<br>` für Zeilenumbrüche, einfache `\n` fallen im PDF weg). sevDesk setzt selbst den Platzhalter `[%PAYPAL%]` davor. Er wird nicht gedruckt (Fehler in sevDesk) und kann ignoriert werden.
 
    Die zurückgegebene Rechnungs-ID wird **sofort** gespeichert. So entsteht bei einem Abbruch keine zweite Rechnung.
 3. **Versand** `POST /Invoice/{id}/sendViaEmail` mit `toEmail`, `subject`, `text`. Erst dabei vergibt sevDesk die Rechnungsnummer, und der Status wechselt von 100 auf 200 (`sendType` VM). Die Mail kommt mit dem sevDesk-Layout und PDF. Getestet am 30.12.2026.
@@ -202,7 +202,7 @@ Die öffentliche Liste `api/events.php` bleibt bei `"version": 1`: `price_cents`
 
 Mit Stripe-Testschlüssel bzw. einmal im echten sevDesk-Konto:
 
-Erledigt mit der Testrechnung vom 30.12.2026 (RE-261230-121 über 2,00 €, Gutschrift GU-261230-2):
+Erledigt mit der Testrechnung vom 30.12.2026 (2,00 €, mit Gutschrift; Mail kam an, Belege danach von Hand entfernt):
 - `sendViaEmail` vergibt die Nummer und setzt Status 200.
 - `bookAmount` nimmt einen Unix-Zeitstempel und bucht auf dem Verrechnungskonto ohne Banktransaktion.
 - `deliveryDate` darf nicht nach dem Rechnungsdatum liegen.
