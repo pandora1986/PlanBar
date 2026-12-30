@@ -61,6 +61,7 @@ docker-compose.yml   Schnellstart mit Docker (Port 8080)
 public/              Webroot: index.php (Buchung), storno.php, image.php (Veranstaltungsbilder), api/events.php, planer/, admin/, assets/
 src/                 Code (Db, CalDav, Ical, Slots, Fields, Mailer, Booking, Event, User, Auth, Templates, view, helpers)
 bin/                 admin-hash.php (Passwort-Hash), demo.php (Beispiel-Aktion), demo-event.php (Beispiel-Veranstaltung), backup.php (SQLite-Sicherung)
+docs/                Konzepte für geplante Erweiterungen (z. B. konzept-eventbuchung-stripe-sevdesk.md)
 deploy/              Docker-Image, .env-Vorlage, Compose-Datei und Deploy-Skript für einen VPS hinter Reverse Proxy
 tests/run.php        Unit-Tests ohne Abhängigkeiten
 var/                 entsteht zur Laufzeit: planbar.sqlite, error.log, images/ (Veranstaltungsbilder), mails/ (Testmodus, nur lokal und in Tests)
