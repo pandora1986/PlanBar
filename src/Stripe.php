@@ -68,10 +68,13 @@ final class Stripe
         return $data;
     }
 
-    /** @return array<string,mixed> */
-    public function balance(): array
+    /**
+     * Lesender Verbindungstest, den auch ein eingeschränkter Schlüssel mit dem Recht „Checkout Sessions“ darf
+     * (GET /balance bräuchte zusätzlich das Recht „Balance“).
+     */
+    public function check(): void
     {
-        return $this->call('GET', '/balance');
+        $this->call('GET', '/checkout/sessions', ['limit' => 1]);
     }
 
     /**

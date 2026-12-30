@@ -52,7 +52,7 @@ function admin_payments_check(string $name, string $value): array
             if (!Stripe::looksValid($value)) {
                 return ['fehler', 'Erwartet wird ein geheimer Schlüssel, der mit rk_live_, rk_test_, sk_live_ oder sk_test_ beginnt (nicht der öffentliche pk_…).'];
             }
-            (new Stripe($value, Payments::fromServer('stripe_api_url') ?: 'https://api.stripe.com/v1'))->balance();
+            (new Stripe($value, Payments::fromServer('stripe_api_url') ?: 'https://api.stripe.com/v1'))->check();
             $mode = Stripe::isTestKey($value) ? 'Testmodus – es wird nichts abgebucht.' : 'Livemodus – Zahlungen sind echt.';
             return Stripe::isRestrictedKey($value)
                 ? ['ok', "Verbindung geprüft, $mode"]
@@ -86,7 +86,7 @@ function admin_payments_html(): string
     $html .= '<p>' . $status . (Payments::active() ? (Payments::invoicesActive() ? ' Rechnungen aus sevDesk: aktiv' . (Payments::invoiceSimulation() ? ' (Simulation)' : '') . '.' : ' Rechnungen aus sevDesk: nicht eingerichtet.') : '') . '</p>';
 
     $hints = [
-        'stripe_key' => 'Stripe-Dashboard → Entwickler → API-Schlüssel → <em>Eingeschränkten Schlüssel erstellen</em> mit den Rechten Checkout Sessions: Schreiben, PaymentIntents: Lesen, Refunds: Schreiben, Charges: Lesen.',
+        'stripe_key' => 'Stripe-Dashboard → Entwickler → API-Schlüssel → <em>Eingeschränkten Schlüssel erstellen</em> mit den Rechten Checkout Sessions: Schreiben, PaymentIntents: Lesen, Refunds: Schreiben.',
         'stripe_webhook_secret' => 'Stripe-Dashboard → Entwickler → Webhooks → Endpunkt <code>' . e($base) . '/api/stripe-webhook.php</code> mit den Ereignissen '
             . '<code>checkout.session.completed</code>, <code>checkout.session.expired</code>, <code>checkout.session.async_payment_succeeded</code>, '
             . '<code>checkout.session.async_payment_failed</code>, <code>charge.refunded</code>. Ohne Webhook bestätigt PlanBar Zahlungen über die Rückkehrseite und den Abgleich jede Minute.',
