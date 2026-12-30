@@ -209,8 +209,15 @@ Erledigt mit der Testrechnung vom 30.12.2026 (2,00 €, mit Gutschrift; Mail kam
 - Storno einer bezahlten Rechnung über Gutschrift mit negativer Rückbuchung, siehe Abschnitt 4.
 - `GET /Invoice/{id}/getPdf` liefert entgegen der Spezifikation direkt das PDF, kein JSON.
 
+Erledigt mit einer Testsitzung im Stripe-Testmodus (30.12.2026, danach mit `POST /v1/checkout/sessions/{id}/expire` beendet):
+- Die Felder `line_items[0][price_data][currency]`, `[unit_amount]` (Cent), `[product_data][name]`, `line_items[0][quantity]`, `client_reference_id`, `metadata[…]`, `expires_at`, `locale=de` sowie `success_url` mit `{CHECKOUT_SESSION_ID}` werden angenommen. `amount_total` = Preis × Personen.
+- `customer_details` enthält `email`, `name`, `individual_name`, `business_name`, `address`, `phone`, `tax_ids`. PlanBar nutzt davon nur die E-Mail zum Abgleich, die Rechnungsangaben erfasst es selbst.
+- Bei Euro bietet Stripe die im Dashboard aktivierten Zahlarten an, die zur Währung passen. **BLIK und TWINT fallen weg.** Apple Pay und Google Pay laufen unter `card`.
+- Das Ereignis `checkout.session.expired` kommt beim Ablauf. API-Version des Kontos: `2026-06-24.dahlia`. PlanBar schickt sie als Kopfzeile `Stripe-Version` mit, damit eine spätere Umstellung im Dashboard nichts ändert.
+- Im **Test**modus ist PayPal nicht aktiv, im Livemodus laut Betreiber schon. Testmodus und Livemodus haben getrennte Zahlart-Einstellungen.
+
 Noch offen:
-1. Stripe: genaue Feldnamen von `price_data` und `customer_details` und welche der aktivierten Zahlarten verzögert bestätigen, an einer Testsitzung im Testmodus
+1. Welche der aktivierten Zahlarten verzögert bestätigen (`payment_status=unpaid` bei `checkout.session.completed`), mit einer echten Testzahlung je Zahlart, sobald das Modul läuft
 2. Mail der Gutschrift an den Kunden (`CreditNote/sendViaEmail`) einmal ansehen
 
 ## 10. Entscheidungen
