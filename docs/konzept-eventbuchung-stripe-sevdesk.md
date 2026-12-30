@@ -136,16 +136,24 @@ Je Veranstaltung (Terminplaner, *Veranstaltung bearbeiten*):
 
 - Preis je Person (brutto, gibt es schon: `price_cents`) und die Frist für die Online-Absage (gibt es schon, inkl. „bis zum Vortag“). Ist das Modul aktiv, gilt Online-Zahlung für jede Veranstaltung mit Preis.
 
-Global (`.env` bzw. `config.php`, nie im Repo):
+Global in der **Nutzerverwaltung** (`/admin/` → *Einstellungen → Zahlung und Rechnung*), nur für den Administrator:
 
-| Variable | `config.php` | Inhalt |
-|---|---|---|
-| `PB_STRIPE_SECRET_KEY` | `stripe.secret_key` | Eingeschränkter Stripe-Schlüssel (`rk_…`) nur mit den nötigen Rechten: Checkout Sessions schreiben, PaymentIntents lesen, Refunds schreiben. Leer = Modul aus. |
-| `PB_STRIPE_WEBHOOK_SECRET` | `stripe.webhook_secret` | `whsec_…` des Webhook-Endpunkts |
-| `PB_SEVDESK_TOKEN` | `sevdesk.token` | API-Token des sevDesk-Kontos. Er hat vollen Kontozugriff, eingeschränkte Rechte bietet sevDesk nicht. Leer = keine automatische Rechnung. |
-| `PB_SEVDESK_API_URL` | `sevdesk.api_url` | Standard `https://my.sevdesk.de/api/v1`. In Tests und auf Staging die Simulation. |
-| `PB_SEVDESK_PAYMENT_METHOD`, `PB_SEVDESK_CHECK_ACCOUNT` | `sevdesk.payment_method`, `sevdesk.check_account` | IDs aus `GET /PaymentMethod` bzw. `GET /CheckAccount`. Alternativ in der Nutzerverwaltung auswählbar. |
-| `PB_INVOICE_TAX_RATE` | `invoice.tax_rate` | Steuersatz der Rechnungen, Standard 19 |
+| Einstellung | Inhalt |
+|---|---|
+| Stripe-Schlüssel | Eingeschränkter Schlüssel (`rk_live_…` bzw. `rk_test_…`) nur mit den nötigen Rechten: Checkout Sessions schreiben, PaymentIntents lesen, Refunds schreiben, Charges lesen. Leer = Modul aus. |
+| Stripe-Webhook-Geheimnis | `whsec_…` des Webhook-Endpunkts |
+| sevDesk-Token | API-Token des sevDesk-Kontos. Er hat vollen Kontozugriff, eingeschränkte Rechte bietet sevDesk nicht. Leer = keine automatische Rechnung. |
+| Zahlungsart, Verrechnungskonto | Auswahllisten, die PlanBar nach dem Speichern des Tokens aus sevDesk lädt (`GET /PaymentMethod`, `GET /CheckAccount`) |
+| Steuersatz | Standard 19 % |
+
+**Umgang mit den Schlüsseln in der Oberfläche:**
+- **Verschlüsselt gespeichert** wie heute die CalDAV-Passwörter der Mitarbeiter (`User::encrypt`, AES-256-GCM mit `PB_SECRET_KEY`). Eine kopierte Datenbank oder Sicherung enthält die Schlüssel also nicht im Klartext.
+- **Nur schreibbar:** Nach dem Speichern zeigt die Seite nur die Art und die letzten vier Zeichen (z. B. „`rk_live_…a1B2`, gespeichert am 12.01.2027“), nie den ganzen Schlüssel. Ändern heißt neu eintragen, „Entfernen“ schaltet das Modul ab.
+- **Prüfen beim Speichern:** Für Stripe ein lesender Aufruf (`GET /v1/balance`), dazu der Hinweis, ob es ein Test- oder Liveschlüssel ist. Ein voller Geheimschlüssel (`sk_…`) wird mit einer Warnung angenommen, Empfehlung ist der eingeschränkte. Für sevDesk `GET /SevClient`, die Seite zeigt den Firmennamen des Kontos, damit kein falscher Token hinterlegt wird.
+- **Live- und Testmodus sichtbar:** Mit einem Testschlüssel zeigen Terminplaner und Anmeldeseite deutlich „Testmodus – es wird nichts abgebucht“.
+- **Protokoll:** Wer wann einen Schlüssel geändert oder entfernt hat, steht im Fehler- bzw. Ereignisprotokoll, ohne den Schlüssel selbst.
+
+**Optional per Umgebung** (`.env` bzw. `config.php`) für Installationen, die ihre Zugangsdaten lieber auf dem Server verwalten: `PB_STRIPE_SECRET_KEY`, `PB_STRIPE_WEBHOOK_SECRET`, `PB_SEVDESK_TOKEN`. Ist eine dieser Variablen gesetzt, **hat sie Vorrang**, und das Feld in der Oberfläche ist gesperrt („aus der Server-Konfiguration“). Anders als bei Firmenname oder Farbe gewinnt hier die Server-Seite, damit ein Administrator-Konto einen vom Betreiber festgelegten Schlüssel nicht überschreiben kann. Dazu kommen technische Werte ohne Oberfläche: `PB_SEVDESK_API_URL` (Standard `https://my.sevdesk.de/api/v1`, in Tests und auf Staging die Simulation) und `PB_STRIPE_API_URL` (für die Simulation in Tests).
 
 Im Stripe-Dashboard:
 
