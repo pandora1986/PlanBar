@@ -604,6 +604,13 @@ if ($s === 'bookings' && $post) {
 }
 
 
+// ---------------------------------------------------------------- Gästeliste einer Veranstaltung (druckfertig)
+if ($s === 'guest_list') {
+    require __DIR__ . '/../../src/guest_list.php';
+    guest_list_page((int) ($_GET['event_type'] ?? 0), ME);
+    exit;
+}
+
 // ---------------------------------------------------------------- CSV-Export
 if ($s === 'export') {
     $eventTypeId = (int) ($_GET['event_type'] ?? 0);
@@ -813,7 +820,10 @@ if ($s === 'bookings') {
         . ($conditions ? ' WHERE ' . implode(' AND ', $conditions) : '') . " ORDER BY $sortOrder LIMIT 1000";
     $list = Db::all($sql, $p);
 
-    $html = '<div class="titelzeile"><h1>Buchungen</h1><a class="knopf" href="?s=export&amp;event_type=' . $eventTypeId . '">CSV-Export</a></div>'
+    $isEvent = $eventTypeId && Db::value("SELECT 1 FROM event_types WHERE id = ? AND user_id = ? AND kind = 'event'", [$eventTypeId, ME]);
+    $html = '<div class="titelzeile"><h1>Buchungen</h1><div class="knopfgruppe">'
+        . ($isEvent ? '<a class="knopf" href="?s=guest_list&amp;event_type=' . $eventTypeId . '" target="_blank" rel="noopener">Gästeliste drucken ↗</a>' : '')
+        . '<a class="knopf" href="?s=export&amp;event_type=' . $eventTypeId . '">CSV-Export</a></div></div>'
         . '<form method="get" class="filter"><input type="hidden" name="s" value="bookings">'
         . '<select name="event_type" aria-label="Aktion"><option value="0">Alle Aktionen</option>';
     foreach ($eventTypes as $ak) {

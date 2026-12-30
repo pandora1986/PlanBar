@@ -44,11 +44,11 @@ Terminplaner und Nutzerverwaltung lassen sich in andere Seiten einbetten, z. B. 
   - Die Schriften liegen unter `public/assets/fonts/` und werden vom eigenen Server geladen (keine Google-Fonts-Anfragen). Lizenz: SIL Open Font License 1.1, die Lizenztexte liegen daneben.
 - **Veranstaltungen** (Seminare, Infoabende, Workshops): eine Aktion mit festem Termin und Platzkontingent, angelegt im Terminplaner über *+ Neue Veranstaltung*.
   - Inhalte: Titel, Untertitel, Art, Kurztext für Übersichten, Beschreibung, Zielgruppe, Bild (Upload, JPEG/PNG/WebP bis 4 MB, gespeichert unter `var/images/`), Ablauf (`19:00 Begrüßung` je Zeile), Referenten (`Name | Rolle` je Zeile), Ort mit Anfahrtshinweis, Einlass.
-  - Plätze, Personen je Anmeldung, Preis pro Person (nur Anzeige, Online-Zahlung gibt es noch nicht), Anmeldeschluss, Frist für die Online-Absage, Zusatzfragen wie bei Aktionen.
+  - Plätze, Personen je Anmeldung, Preis pro Person (nur Anzeige, Online-Zahlung gibt es noch nicht), Anmeldeschluss, Frist für die Online-Absage (auch „bis zum Vortag“, also bis 23:59 Uhr am Tag vor der Veranstaltung), Zusatzfragen wie bei Aktionen. Teilnehmer sagen über den Link in der Bestätigungsmail selbst ab; nach Ablauf der Frist zeigt die Seite, bis wann es möglich war.
   - Sichtbarkeit *Entwurf* oder *Veröffentlicht*. **Veranstaltung absagen** storniert alle Anmeldungen und informiert die Teilnehmer per E-Mail; die Seite zeigt danach „abgesagt“.
   - Öffentliche Seite `/<adresse>`: Infos, Anmeldeformular mit Personenzahl, Prüfen, Bestätigung. Plätze werden unter Datenbanksperre gezählt, damit nicht überbucht wird.
   - Kalender: Für Veranstaltungen wird kein CalDAV-Kalender abgefragt oder beschrieben. Eine veröffentlichte Veranstaltung belegt aber die Zeit in den anderen Aktionen derselben Person (wie Buchungen, siehe `block_other_event_types`). Termine blockieren umgekehrt keine Veranstaltung.
-  - Teilnehmer erscheinen unter *Buchungen* (mit Personenzahl, CSV-Export mit Spalte „Personen“). Mails: Anmeldebestätigung mit `.ics`, Benachrichtigung mit Belegung, Storno, Absage.
+  - Teilnehmer erscheinen unter *Buchungen* (mit Personenzahl, CSV-Export mit Spalte „Personen“). **Gästeliste drucken** (in der Veranstaltung und in der Buchungsliste) öffnet eine druckfertige A4-Liste der bestätigten Anmeldungen, nach Name sortiert, mit Zusatzfragen als Spalten und einem Kästchen zum Abhaken am Einlass; über den Druckdialog des Browsers auch als PDF. Mails: Anmeldebestätigung mit `.ics`, Benachrichtigung mit Belegung, Storno, Absage.
   - **Öffentliche Liste** `GET /api/events.php` für Webseiten, siehe *Öffentliche Liste der Veranstaltungen*.
 - **Schutz vor Doppelbuchung**: Kurz vor dem Speichern wird unter einer Datenbanksperre noch einmal gegen Kalender und Datenbank geprüft. Eine Buchung sperrt die Zeit auch in den anderen Aktionen derselben Person (abschaltbar mit `block_other_event_types` bzw. `PB_BLOCK_OTHER_EVENT_TYPES`).
 - **Ohne Cookies** im öffentlichen Teil: Der Zustand steckt in den Formularfeldern. Die Seite funktioniert deshalb auch eingebettet (iframe).
@@ -59,7 +59,7 @@ Terminplaner und Nutzerverwaltung lassen sich in andere Seiten einbetten, z. B. 
 config.example.php   Vorlage für config.php (Webhosting; Zugangsdaten, nie im Repo)
 docker-compose.yml   Schnellstart mit Docker (Port 8080)
 public/              Webroot: index.php (Buchung), storno.php, image.php (Veranstaltungsbilder), api/events.php, planer/, admin/, assets/
-src/                 Code (Db, CalDav, Ical, Slots, Fields, Mailer, Booking, Event, User, Auth, Templates, view, helpers)
+src/                 Code (Db, CalDav, Ical, Slots, Fields, Mailer, Booking, Event, User, Auth, Templates, view, helpers, guest_list)
 bin/                 admin-hash.php (Passwort-Hash), demo.php (Beispiel-Aktion), demo-event.php (Beispiel-Veranstaltung), backup.php (SQLite-Sicherung)
 docs/                Konzepte für geplante Erweiterungen (z. B. konzept-eventbuchung-stripe-sevdesk.md)
 deploy/              Docker-Image, .env-Vorlage, Compose-Datei und Deploy-Skript für einen VPS hinter Reverse Proxy

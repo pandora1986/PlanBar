@@ -11,6 +11,10 @@
   }
 
   document.addEventListener('click', function (ev) {
+    if (ev.target.closest('[data-drucken]')) {
+      window.print();
+      return;
+    }
     var button = ev.target.closest('[data-hinzufuegen]');
     if (button) {
       var kind = button.getAttribute('data-hinzufuegen');

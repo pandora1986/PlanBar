@@ -36,7 +36,10 @@ if ($booking['status'] !== 'confirmed') {
 
 if (!Booking::cancelPossible($booking, $eventType)) {
     page('Absage nicht möglich', '<h1>Online-Absage nicht mehr möglich</h1>' . $details
-        . '<p>Bitte melden Sie sich direkt bei uns, falls Sie den Termin nicht wahrnehmen können.</p>' . paragraph(setting('contact_note')));
+        . '<p>' . (($d = Booking::cancelDeadline($booking, $eventType)) !== null
+            ? 'Die Frist für die Online-Absage ist am ' . e(date_short($d - 1)) . ' um ' . e(timeOfDay($d - 1)) . ' Uhr abgelaufen. '
+            : '')
+        . 'Bitte melden Sie sich direkt bei uns, falls Sie ' . ($isEvent ? 'nicht teilnehmen' : 'den Termin nicht wahrnehmen') . ' können.</p>' . paragraph(setting('contact_note')));
     exit;
 }
 

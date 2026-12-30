@@ -396,6 +396,18 @@ check('Entwurf: keine Anmeldung', Event::registrationOpen(['status' => 'draft'] 
 check('freie Plätze nie negativ', [Event::free($ev, 4), Event::free($ev, 12)], [6, 0]);
 check('Ort als Text ohne leere Teile', Event::venueText($ev), 'Saal, 12345 Ort');
 
+// --- Online-Absage: Fristen, „bis zum Vortag“ = bis 23:59 Uhr Ortszeit am Tag davor
+$evStart = $ts('2027-03-10 19:00');
+$bk = ['status' => 'confirmed', 'start' => $evStart];
+$dayBefore = ['cancel_hours' => Booking::CANCEL_DAY_BEFORE];
+check('Absage Vortag: Frist ist Mitternacht des Veranstaltungstags', Booking::cancelDeadline($bk, $dayBefore), $ts('2027-03-10 00:00'));
+check('Absage Vortag: am Vortag 23:59 möglich, ab 00:00 nicht', [Booking::cancelPossible($bk, $dayBefore, $ts('2027-03-09 23:59')), Booking::cancelPossible($bk, $dayBefore, $ts('2027-03-10 00:00'))], [true, false]);
+check('Absage 24 Std.: Frist', Booking::cancelDeadline($bk, ['cancel_hours' => 24]), $ts('2027-03-09 19:00'));
+check('Absage nicht möglich: keine Frist', [Booking::cancelDeadline($bk, ['cancel_hours' => -1]), Booking::cancelPossible($bk, ['cancel_hours' => -1], 0)], [null, false]);
+check('Absage: schon stornierte Buchung nie', Booking::cancelPossible(['status' => 'cancelled'] + $bk, ['cancel_hours' => 0], 0), false);
+$dst = ['status' => 'confirmed', 'start' => $ts('2027-03-28 10:00')]; // Tag der Zeitumstellung
+check('Absage Vortag: auch am Tag der Zeitumstellung Mitternacht', Booking::cancelDeadline($dst, $dayBefore), $ts('2027-03-28 00:00'));
+
 if (!extension_loaded('pdo_sqlite')) {
     echo "(Veranstaltungs-Szenario übersprungen: pdo_sqlite fehlt in diesem PHP)\n";
 } else {

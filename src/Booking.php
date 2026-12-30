@@ -164,11 +164,23 @@ final class Booking
         }
     }
 
-    public static function cancelPossible(array $booking, array $eventType): bool
+    /** cancel_hours = CANCEL_DAY_BEFORE: Online-Absage bis zum Ende des Vortags (23:59 Uhr Ortszeit). */
+    public const CANCEL_DAY_BEFORE = -2;
+
+    /** Zeitpunkt, bis zu dem online abgesagt werden kann (exklusiv), null = gar nicht. */
+    public static function cancelDeadline(array $booking, array $eventType): ?int
     {
-        return $booking['status'] === 'confirmed'
-            && (int) $eventType['cancel_hours'] >= 0
-            && (int) $booking['start'] - (int) $eventType['cancel_hours'] * 3600 > time();
+        $hours = (int) $eventType['cancel_hours'];
+        if ($hours === self::CANCEL_DAY_BEFORE) {
+            return local((int) $booking['start'])->setTime(0, 0)->getTimestamp();
+        }
+        return $hours >= 0 ? (int) $booking['start'] - $hours * 3600 : null;
+    }
+
+    public static function cancelPossible(array $booking, array $eventType, ?int $now = null): bool
+    {
+        $deadline = self::cancelDeadline($booking, $eventType);
+        return $booking['status'] === 'confirmed' && $deadline !== null && $deadline > ($now ?? time());
     }
 
     /** @param string $mailKind leer = 'cancel' bzw. 'cancel_admin'; 'event_cancelled' = ganze Veranstaltung abgesagt */
@@ -229,10 +241,15 @@ final class Booking
     private static function cancelNote(array $booking, array $eventType): string
     {
         $isEvent = ($eventType['kind'] ?? 'appointment') === 'event';
-        if ((int) $eventType['cancel_hours'] < 0) {
+        $hours = (int) $eventType['cancel_hours'];
+        if ($hours < 0 && $hours !== self::CANCEL_DAY_BEFORE) {
             return $isEvent ? 'Falls Sie nicht teilnehmen können, melden Sie sich bitte bei uns.' : 'Falls Sie den Termin nicht wahrnehmen können, melden Sie sich bitte bei uns.';
         }
-        $deadline = (int) $eventType['cancel_hours'] > 0 ? ' (bis ' . (int) $eventType['cancel_hours'] . ' Stunden vor Beginn)' : '';
+        $deadline = match (true) {
+            $hours === self::CANCEL_DAY_BEFORE => ' (bis ' . date_long((int) self::cancelDeadline($booking, $eventType) - 1) . ', 23:59 Uhr)',
+            $hours > 0 => ' (bis ' . $hours . ' Stunden vor Beginn)',
+            default => '',
+        };
         return ($isEvent ? 'Sie können doch nicht kommen? Teilnahme absagen' : 'Termin absagen') . "$deadline:\n" . self::cancelUrl($booking);
     }
 
