@@ -489,6 +489,13 @@ if (!extension_loaded('pdo_sqlite')) {
 }
 
 if (!extension_loaded('pdo_sqlite')) {
+    echo "(Terminplaner-Szenario übersprungen: pdo_sqlite fehlt in diesem PHP)\n";
+} else {
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/planner_http.php') . ' 2>&1', $plannerOutput, $plannerRc);
+    check('Terminplaner-Szenario (tests/planner_http.php)', [$plannerRc, implode("\n", $plannerOutput)], [0, '']);
+}
+
+if (!extension_loaded('pdo_sqlite')) {
     echo "(Kalender-Szenario übersprungen: pdo_sqlite fehlt in diesem PHP)\n";
 } else {
     exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/calendar_db.php') . ' 2>&1', $calOutput, $calRc);

@@ -329,7 +329,7 @@ function planner_event_page(?array $form = null): void
     $html .= '<section class="block"><h2>Bestätigung und Benachrichtigung</h2>'
         . $field('confirmation', 'Zusatztext für Bestätigungsseite und -mail (optional)', $text('confirmation', 3, 'z. B. Bitte bringen Sie Ihre Unterlagen mit. Bezahlung vor Ort in bar oder mit Karte.'))
         . $field('notification', 'Weitere Empfänger für Anmeldungen und Absagen (optional, mehrere mit Komma)', $input('notification'), 'Sie selbst erhalten jede Anmeldung ohnehin an die E-Mail-Adresse Ihres Kontos.')
-        . template_select((int) ($values['template_id'] ?? 0))
+        . template_select((int) ($values['template_id'] ?? 0), 'event')
         . '</section>';
 
     $html .= '<div class="toolbar"><button type="submit" name="save" value="1" class="btn primary">Speichern</button>';

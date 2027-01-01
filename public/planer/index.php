@@ -253,10 +253,10 @@ const EVENT_TYPE_DEFAULTS = [
     'confirmation' => '', 'active' => 1, 'template_id' => null,
 ];
 
-function template_select(int $selected): string
+function template_select(int $selected, string $group): string
 {
     $templates = Templates::all();
-    $h = '<div class="field"><label for="template_id">Design der Buchungsseite</label><select id="template_id" name="type[template_id]">'
+    $h = '<div class="field"><label for="template_id">Design der Buchungsseite</label><select id="template_id" name="' . $group . '[template_id]">'
         . '<option value="">Standard (Farbe und Logo aus den globalen Einstellungen)</option>';
     $description = '';
     foreach ($templates as $v) {
@@ -727,7 +727,7 @@ if ($s === 'event_type') {
         . '<div class="field"><label for="intro">Einleitungstext</label><textarea id="intro" name="type[intro]" rows="5">' . e($type['intro']) . '</textarea><p class="help">Erscheint oben auf der Buchungsseite. Leerzeile = neuer Absatz, **fett**, Links werden automatisch erkannt.</p></div>'
         . '<div class="grid2"><div class="field"><label for="location">Ort</label><input id="location" name="type[location]" value="' . e($type['location']) . '" placeholder="z. B. In Ihrer Wohnung, Rodauer Weg 29, 93138 Lappersdorf"></div>'
         . '<div class="field"><span class="label">Status</span><label class="toggle"><input type="checkbox" name="type[active]" value="1"' . ((int) $type['active'] ? ' checked' : '') . '> Buchungsseite ist aktiv</label></div></div>'
-        . template_select((int) ($type['template_id'] ?? 0))
+        . template_select((int) ($type['template_id'] ?? 0), 'type')
         . '</section>';
 
     $html .= '<section class="block"><h2>Buchbare Zeitfenster</h2>'
