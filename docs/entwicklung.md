@@ -251,6 +251,7 @@ Vor Version 9 hießen Klassen und Variablen deutsch (z. B. `.karte`, `.knopf`, `
 - `php tests/run.php`: Unit-Tests ohne Netz. Die Datenbank-Szenarien starten jeweils in einem eigenen Prozess mit eigener Datenbank im Temp-Ordner und brauchen `pdo_sqlite`. Fehlt es, werden sie mit Hinweis übersprungen; in der CI wird das vorher hart geprüft.
 - `tests/events_db.php`: Veranstaltungen, Gästeliste, Sperre der Terminaktionen derselben Person.
 - `tests/payments_db.php`: Online-Zahlung von der Reservierung bis zur Gutschrift, Stripe nachgebildet, sevDesk über die Simulation.
+- `tests/planner_http.php`: startet einen lokalen PHP-Server, meldet sich im Terminplaner an und speichert eine Veranstaltung mit Design-Vorlage. Schickt die Feldnamen aus dem HTML und findet damit Felder, die das Speichern nicht liest.
 - `tests/calendar_db.php`: welche Kalender eine Aktion je nach Einstellung abfragt, beschreibt und bei einer Absage bereinigt.
 - **Nachbildungen.** `Http::$transport` ersetzt den echten HTTP-Aufruf für Stripe, sevDesk und CalDAV.
 
