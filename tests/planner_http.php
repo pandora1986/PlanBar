@@ -85,7 +85,7 @@ if ($select) {
     $saved = $request($url, $formData($page, "@id='template_id'") + ['save' => '1']);
     check('Vorlage gespeichert', (int) Db::value('SELECT template_id FROM event_types WHERE id = ?', [$event]), $template);
     check('Vorlage nach dem Speichern ausgewählt', $saved->query("//select[@id='template_id']/option[@selected]")->item(0)?->getAttribute('value'), (string) $template);
-    check('öffentliche Seite zeigt das Logo der Vorlage', $request('/seminar-test')->query("//img[@class='logo']")->item(0)?->getAttribute('src'), 'https://example.invalid/hauslogo.png');
+    check('öffentliche Seite zeigt das Logo der Vorlage', $request('/index.php?a=seminar-test')->query("//img[@class='logo']")->item(0)?->getAttribute('src'), 'https://example.invalid/hauslogo.png');
     $request($url, $formData($request($url), "@id='template_id'") + ['save' => '1']);
     check('Vorlage bleibt beim nächsten Speichern erhalten', (int) Db::value('SELECT template_id FROM event_types WHERE id = ?', [$event]), $template);
 }
